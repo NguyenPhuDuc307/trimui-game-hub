@@ -290,8 +290,7 @@ def main():
                             picker = None
                         dirty = True
                         continue
-                    if act in ('prev','next') and systems:
-                        page = TABS.index('Hệ máy')
+                    if act in ('prev','next') and system_menu and systems:
                         system_index = (system_index + (1 if act=='next' else -1)) % len(systems)
                         tabs_focused = False
                     elif act=='menu':

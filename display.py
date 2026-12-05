@@ -274,7 +274,7 @@ class Display:
         if guide:
             shortcuts = (
                 ('D-pad / Joystick', 'Di chuyển trong danh sách hoặc lưới.'),
-                ('L1 / R1', 'Chuyển sang hệ máy trước hoặc sau.'),
+                ('L1 / R1', 'Đổi hệ trong tab Hệ máy.'),
                 ('↑ rồi ← / →', 'Chọn tab. Nhấn ↓ hoặc A để duyệt nội dung.'),
                 ('SELECT', 'Mở lưới của tab. Ở Hệ máy, chọn hệ để xem game.'),
                 ('A', 'Chơi game, mở ứng dụng hoặc xác nhận.'),
@@ -364,7 +364,8 @@ class Display:
                 self.text(x, 38, label, 22, BG if tab==page else INK)
             x += width+30
         self.status()
-        self.text(212, 710, 'L1 / R1   Đổi hệ máy', 21, DIM)
+        if TABS[page] == 'Hệ máy':
+            self.text(212, 710, 'L1 / R1   Đổi hệ máy', 21, DIM)
         if TABS[page] == 'Ứng dụng':
             self.paint_tiles([(app.title, app.art) for app in games], index, not tabs_focused)
             self.text(64, 705, f'{index+1} / {len(games)}', 21, DIM)
