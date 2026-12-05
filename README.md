@@ -16,7 +16,7 @@ Game Hub là trình khởi chạy trò chơi và ứng dụng dành cho TrimUI B
 
 ## Cài đặt
 
-1. Tải gói [GameHub-1.0.5-StockOS.zip](https://github.com/NguyenPhuDuc307/trimui-game-hub/releases/download/v1.0.5/GameHub-1.0.5-StockOS.zip) và giải nén trên máy tính.
+1. Tải gói [GameHub-1.1.0-StockOS.zip](https://github.com/NguyenPhuDuc307/trimui-game-hub/releases/download/v1.1.0/GameHub-1.1.0-StockOS.zip) và giải nén trên máy tính.
 2. Tắt TrimUI, tháo thẻ SD và kết nối thẻ với máy tính.
 3. Trong thư mục vừa giải nén, mở `Apps` rồi chép thư mục `GameHub` vào thư mục `Apps` ở gốc thẻ. Đường dẫn sau khi chép phải là `Apps/GameHub/config.json`.
 4. Ngắt kết nối thẻ an toàn, lắp lại thẻ và khởi động TrimUI. Chọn **Apps → Game Hub**. Để kiểm tra thư viện, mở tab **Tất cả**, chọn một trò chơi và nhấn **A**.
