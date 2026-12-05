@@ -1,0 +1,338 @@
+import os
+from array import array
+from contextlib import ExitStack, suppress
+from fcntl import ioctl
+import select
+import struct
+import subprocess
+import time
+from pathlib import Path
+from display import Display, GRID_COLUMNS, TABS, sdl
+from library import APP, read_json, Library, installed_apps, open_stock_settings
+
+EVENT=struct.Struct('@llHHi')
+BUTTONS={305:'play',304:'back',307:'aod',308:'favorite',310:'prev',311:'next',314:'menu',316:'back'}
+
+def controller():
+    for path in Path('/sys/class/input').glob('event*/device/name'):
+        if path.read_text().strip()=='TRIMUI Player1':
+            return os.open('/dev/input/'+path.parents[1].name,os.O_RDONLY|os.O_NONBLOCK)
+    raise RuntimeError('Không tìm thấy tay cầm Brick Pro')
+
+class Controls:
+    # evdev exposes signed axes (-32767..32767) for each stick on Brick Pro.
+    AXES = {0: (0, 0), 1: (0, 1), 3: (1, 0), 4: (1, 1)}
+
+    def __init__(self):
+        self.sticks = [[0, 0], [0, 0]]
+        self.held = None
+        self.repeat_at = 0
+        self.pending = []
+        self.start_pressed = None
+
+    def direction(self):
+        x, y = max(self.sticks, key=lambda stick: max(map(abs, stick)))
+        magnitude = max(abs(x), abs(y))
+        if magnitude < (10500 if self.held else 17000):
+            return None
+        if abs(x) >= abs(y):
+            return 'left' if x < 0 else 'right'
+        return 'up' if y < 0 else 'down'
+
+    def next(self, fd, timeout):
+        if select.select([fd], [], [], 0 if self.pending else timeout)[0]:
+            for _, _, kind, code, value in EVENT.iter_unpack(os.read(fd, EVENT.size * 64)):
+                if kind == 1 and code == 315:
+                    if value == 1:
+                        self.start_pressed = time.monotonic()
+                    elif value == 0:
+                        self.start_pressed = None
+                elif kind == 1 and value == 1 and code in BUTTONS:
+                    action = BUTTONS[code]
+                    if action == 'menu':
+                        # Old stick repeats belong to the screen that is being left.
+                        self.pending[:] = [a for a in self.pending if a not in ('left','right','up','down')]
+                    self.pending.append(action)
+                elif kind == 3 and code in self.AXES:
+                    stick, axis = self.AXES[code]
+                    self.sticks[stick][axis] = value
+                elif kind == 3 and code in (16, 17) and value:
+                    choices = ('left','right') if code == 16 else ('up','down')
+                    self.pending.append(choices[value > 0])
+                elif kind == 0 and code == 0:
+                    direction = self.direction()
+                    if direction != self.held:
+                        self.held = direction
+                        if direction:
+                            self.pending.append(direction)
+                            self.repeat_at = time.monotonic() + 0.45
+        if self.start_pressed is not None and time.monotonic()-self.start_pressed >= 1.5:
+            self.start_pressed = None
+            return 'exit'
+        if self.pending:
+            return self.pending.pop(0)
+        sdl.SDL_PumpEvents()
+        if self.held and time.monotonic() >= self.repeat_at:
+            self.repeat_at = time.monotonic() + 0.18
+            return self.held
+        return None
+
+DIRECTIONS = ('left', 'right', 'up', 'down')
+
+def grid_move(index, count, direction):
+    row, col = divmod(index, GRID_COLUMNS)
+    if direction in ('left','right'):
+        size = min(GRID_COLUMNS, count-row*GRID_COLUMNS)
+        return row*GRID_COLUMNS+(col+(1 if direction=='right' else -1))%size
+    rows = (count+GRID_COLUMNS-1)//GRID_COLUMNS
+    row = (row+(1 if direction=='down' else -1))%rows
+    return min(row*GRID_COLUMNS+col,count-1)
+
+OPTIONS = (
+    ('slideshow', 'Tự chuyển slide', ((True,'Bật'),(False,'Tắt'))),
+    ('interval', 'Thời gian mỗi slide', ((5,'5 giây'),(8,'8 giây'),(12,'12 giây'))),
+    ('clock', 'Mặt đồng hồ AOD', (('calendar','Lịch tháng'),('digital','Tối giản'))),
+)
+
+def load_preferences():
+    saved = read_json(APP/'preferences.json', {})
+    if not isinstance(saved,dict):
+        saved = {}
+    prefs = {}
+    for key, _, choices in OPTIONS:
+        value = saved.get(key)
+        prefs[key] = next((v for v,_ in choices if type(v) is type(value) and v==value), choices[0][0])
+    return prefs
+
+def edit_preferences(screen, controls, fd, prefs, lib):
+    selected = 0
+    guide = False
+    while True:
+        rows = [(label,dict(choices)[prefs[key]]) for key,label,choices in OPTIONS]
+        rows.append(('Hướng dẫn','Mở'))
+        screen.draw_preferences(rows,selected,guide)
+        action = controls.next(fd, 0.25)
+        last_minute = time.strftime('%H:%M')
+        while action is None:
+            minute = time.strftime('%H:%M')
+            if screen.update_status() or minute != last_minute:
+                screen.draw_preferences(rows,selected,guide)
+                last_minute = minute
+            action = controls.next(fd, 0.25)
+        if action=='back' and guide:
+            guide = False
+            continue
+        if action in ('exit','back'):
+            return action
+        if action=='aod':
+            if show_aod(screen,controls,fd,prefs['clock'])=='exit':
+                return 'exit'
+        elif guide:
+            continue
+        elif action in ('up','down'):
+            selected = (selected+(1 if action=='down' else -1))%len(rows)
+        elif selected==len(OPTIONS):
+            guide = action=='play'
+        elif action in ('left','right','play'):
+            key,_,choices = OPTIONS[selected]
+            values = [v for v,_ in choices]
+            value = values[(values.index(prefs[key])+(-1 if action=='left' else 1))%len(values)]
+            lib.save('preferences',dict(prefs,**{key:value}))
+            prefs[key] = value
+
+def set_panel_level(fd, value):
+    # Allwinner disp2 expects four native unsigned longs for display 0.
+    ioctl(fd, 0x102, array('L', [0, value, 0, 0]))
+
+
+def restore_light(write, *args):
+    try:
+        write(*args)
+    except OSError as exc:
+        print(f'Không thể khôi phục đèn AOD: {exc}', flush=True)
+
+
+def dim_aod_lights(restore):
+    # Capture each setting before changing it. Missing controls are optional.
+    with suppress(OSError):
+        panel = restore.enter_context(open('/dev/disp', 'r+b', buffering=0))
+        previous = ioctl(panel.fileno(), 0x103, array('L', [0, 0, 0, 0]))
+        if 1 < previous <= 255:
+            set_panel_level(panel.fileno(), 1)
+            restore.callback(restore_light, set_panel_level, panel.fileno(), previous)
+
+    for name in ('max_scale', 'max_scale_f1f2', 'max_scale_lr', 'max_scale_rear'):
+        path = Path('/sys/class/led_anim') / name
+        with suppress(OSError, ValueError):
+            previous = int(path.read_text().strip())
+            if previous > 0:
+                path.write_text('0\n')
+                restore.callback(restore_light, path.write_text, f'{previous}\n')
+
+
+def show_aod(screen, controls, fd, style):
+    # Use the same sleep inhibitor as the stock reader and media apps.
+    awake = Path('/tmp/stay_awake')
+    owned = False
+    try:
+        try:
+            with awake.open('x') as flag:
+                owned = True
+                flag.write('1')
+        except FileExistsError:
+            pass
+        with ExitStack() as restore:
+            dim_aod_lights(restore)
+            last_minute = None
+            while True:
+                now = time.localtime()
+                minute = now[:5]
+                if screen.update_status() or minute != last_minute:
+                    screen.draw_clock(now, style)
+                    last_minute = minute
+                action = controls.next(fd, 0.25)
+                if action in ('aod','back','exit'):
+                    return action
+    finally:
+        if owned:
+            awake.unlink(missing_ok=True)
+
+def main():
+    lib=Library()
+    prefs = load_preferences()
+    all_games = lib.all_games()
+    apps = installed_apps()
+    systems=sorted(k for k in lib.groups if k != 'PORTS')
+    system_index=systems.index('PS') if 'PS' in systems else 0
+    page=0
+    positions={}
+    picker = None
+    while True:
+        screen=Display()
+        fd=controller()
+        controls=Controls()
+        play=None
+        dirty=True
+        slide_start = 0
+        origin = 0
+        refresh_at = 0
+        auto_at = time.monotonic()+8
+        automatic = False
+        try:
+            while not play:
+                group=systems[system_index] if systems else ''
+                tab = TABS[page]
+                key = (tab, group if tab=='Hệ máy' else '')
+                if tab=='Gần đây':
+                    games = lib.recent
+                elif tab=='Tất cả':
+                    games = all_games
+                elif tab=='Yêu thích':
+                    games = [lib.games[k] for k in lib.favorites]
+                elif tab=='Ứng dụng':
+                    games = apps
+                else:
+                    games = lib.groups.get('PORTS' if tab=='Ports' else group, [])
+                i=min(positions.get(key,0),max(0,len(games)-1))
+                system_menu = tab == 'Hệ máy'
+                menu_index = system_index if system_menu else i
+                menu_items = systems if system_menu else games
+                now = time.monotonic()
+                dirty |= screen.update_status()
+                progress = min(1, (now-slide_start)/(0.38 if automatic else 0.15)) if slide_start else 1
+                focus = i + (origin-i)*(1-progress)**3
+                if dirty or slide_start or now >= refresh_at:
+                    if picker is None:
+                        screen.draw(page,games,i,lib.favorites,focus,
+                                    round(80*(1-progress)**3) if automatic else 0)
+                    else:
+                        screen.draw_menu(tab, menu_items, picker)
+                    dirty=False
+                    refresh_at = now+3
+                if progress == 1:
+                    slide_start = 0
+                act = controls.next(fd, 0.012 if slide_start else 0.045)
+                if act or controls.start_pressed is not None:
+                    auto_at = time.monotonic()+8
+                if (prefs['slideshow'] and not act and picker is None and tab!='Ứng dụng' and len(games)>1
+                        and time.monotonic() >= auto_at):
+                    positions[key] = (i+1) % len(games)
+                    origin = i if positions[key] else 0
+                    slide_start = time.monotonic()
+                    automatic = True
+                    auto_at = slide_start+prefs['interval']
+                    dirty = True
+                    continue
+                if not act and picker is None and tab!='Ứng dụng' and not slide_start:
+                    screen.prepare_menu(tab, menu_items, menu_index)
+                if act:
+                    automatic = False
+                    slide_start = 0
+                    if act=='aod':
+                        if show_aod(screen, controls, fd, prefs['clock'])=='exit':
+                            return
+                        auto_at = time.monotonic()+8
+                        dirty = True
+                        continue
+                    if act=='exit':return
+                    if picker is not None:
+                        if act in ('back', 'menu'):
+                            picker = None
+                        elif act in DIRECTIONS and menu_items:
+                            picker = grid_move(picker, len(menu_items), act)
+                        elif act=='play' and menu_items:
+                            if system_menu:
+                                system_index = picker
+                            else:
+                                positions[key] = picker
+                                play = games[picker]
+                            picker = None
+                        dirty = True
+                        continue
+                    if act=='menu':
+                        if tab=='Ứng dụng':
+                            continue
+                        picker = menu_index
+                    if act=='back':continue
+                    if act in ('prev','next'):page=(page+(1 if act=='next' else -1))%len(TABS)
+                    elif act in ('up','down') and tab=='Hệ máy' and systems:
+                        system_index=(system_index+(1 if act=='down' else -1))%len(systems)
+                    elif tab=='Ứng dụng' and act in DIRECTIONS:
+                        positions[key] = grid_move(i, len(apps), act)
+                    elif act in ('left','right') and games:
+                        positions[key]=(i+(1 if act=='right' else -1))%len(games)
+                        if abs(positions[key]-i)==1:
+                            origin = focus
+                            slide_start = time.monotonic()
+                    elif act=='favorite' and games and tab!='Ứng dụng':lib.toggle(games[i])
+                    elif act=='play' and games:
+                        if games[i].system=='PREFERENCES':
+                            if edit_preferences(screen,controls,fd,prefs,lib)=='exit':
+                                return
+                            auto_at = time.monotonic()+8
+                        else:
+                            play = games[i]
+                    dirty=True
+        finally:
+            os.close(fd)
+            screen.close()
+        if play.system == 'SETTINGS':
+            open_stock_settings()
+            return
+        if play.system == 'APPS' and play.cwd in (Path('/usr/trimui/apps/usb_storage'), Path('/usr/trimui/apps/zformatter_fat32')):
+            os.chdir(play.cwd)
+            os.execv(str(play.launch), [str(play.launch)])
+        if play.system != 'APPS':
+            lib.touch(play)
+        command=[str(play.launch)]
+        if play.rom:command.append(play.rom)
+        print('Launch',command,flush=True)
+        try:
+            result=subprocess.run(command,cwd=play.cwd)
+            print('Return',result.returncode,flush=True)
+        except OSError as exc:
+            print('Launch failed',exc,flush=True)
+        if play.system == 'APPS':
+            apps = installed_apps()
+
+if __name__=='__main__':main()
