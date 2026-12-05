@@ -364,6 +364,7 @@ class Display:
                 self.text(x, 38, label, 22, BG if tab==page else INK)
             x += width+30
         self.status()
+        self.text(212, 710, 'L1 / R1   Đổi hệ máy', 21, DIM)
         if TABS[page] == 'Ứng dụng':
             self.paint_tiles([(app.title, app.art) for app in games], index, not tabs_focused)
             self.text(64, 705, f'{index+1} / {len(games)}', 21, DIM)
