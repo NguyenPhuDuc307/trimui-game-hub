@@ -1,6 +1,6 @@
 # Game Hub
 
-<img src="icon.png" alt="VNLAB" width="64" height="64">
+<img src="icon.png" alt="Game Hub" width="64" height="64">
 
 Game Hub là trình khởi chạy trò chơi và ứng dụng dành cho TrimUI Brick Pro chạy StockOS. Giao diện tiếng Việt cho phép duyệt thư viện theo hệ máy, truy cập trò chơi gần đây và quản lý danh sách yêu thích. Game Hub sử dụng trình giả lập, trò chơi và ảnh bìa đã có trên thẻ SD.
 
@@ -16,7 +16,7 @@ Game Hub là trình khởi chạy trò chơi và ứng dụng dành cho TrimUI B
 
 ## Cài đặt
 
-1. Tải gói [GameHub-1.0.2-StockOS.zip](https://github.com/NguyenPhuDuc307/trimui-game-hub/releases/download/v1.0.2/GameHub-1.0.2-StockOS.zip) và giải nén trên máy tính.
+1. Tải gói [GameHub-1.0.3-StockOS.zip](https://github.com/NguyenPhuDuc307/trimui-game-hub/releases/download/v1.0.3/GameHub-1.0.3-StockOS.zip) và giải nén trên máy tính.
 2. Tắt TrimUI, tháo thẻ SD và kết nối thẻ với máy tính.
 3. Trong thư mục vừa giải nén, mở `Apps` rồi chép thư mục `GameHub` vào thư mục `Apps` ở gốc thẻ. Đường dẫn sau khi chép phải là `Apps/GameHub/config.json`.
 4. Ngắt kết nối thẻ an toàn, lắp lại thẻ và khởi động TrimUI. Chọn **Apps → Game Hub**. Để kiểm tra thư viện, mở tab **Tất cả**, chọn một trò chơi và nhấn **A**.
@@ -76,4 +76,4 @@ shasum -a 256 -c SHA256SUMS.txt
 
 ## Giấy phép
 
-Biểu trưng VNLAB là dấu hiệu nhận diện thương hiệu của VNLAB. Mã nguồn và các hình ảnh giao diện khác được phát hành theo [giấy phép MIT](LICENSE). Phông chữ Roboto Regular 2.137 (© 2011 Google Inc.) sử dụng [giấy phép Apache 2.0](licenses/Roboto-Apache-2.0.txt). Biểu tượng hệ máy và ảnh bìa đọc từ thẻ SD thuộc về chủ sở hữu tương ứng.
+Mã nguồn, biểu tượng Game Hub và hình ảnh giao diện đi kèm được phát hành theo [giấy phép MIT](LICENSE). Phông chữ Roboto Regular 2.137 (© 2011 Google Inc.) sử dụng [giấy phép Apache 2.0](licenses/Roboto-Apache-2.0.txt). Biểu tượng hệ máy và ảnh bìa đọc từ thẻ SD thuộc về chủ sở hữu tương ứng.

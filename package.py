@@ -5,7 +5,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parent
 DIST = ROOT / "dist"
-VERSION = "1.0.2"
+VERSION = "1.0.3"
 APP_FILES = (
     "config.json", "launch.sh", "hub.py", "library.py", "display.py",
     "icon.png", "cpu-performance.png", "stars.png", "status-icons.png",
@@ -29,7 +29,7 @@ def archive(kind, entries):
 def main():
     DIST.mkdir(exist_ok=True)
     source = archive("source", [(name, "GameHub/" + name)
-                               for name in (*APP_FILES, AUTOSTART, "package.py")])
+                               for name in (*APP_FILES, AUTOSTART, "package.py", "icon.svg")])
     sd = archive("StockOS", [(name, "Apps/GameHub/" + name) for name in APP_FILES]
                  + [(AUTOSTART, "Optional/" + AUTOSTART)])
     (DIST / "SHA256SUMS.txt").write_text("".join(
