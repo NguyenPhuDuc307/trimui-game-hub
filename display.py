@@ -275,7 +275,7 @@ class Display:
             shortcuts = (
                 ('D-pad / Joystick', 'Di chuyển trong danh sách hoặc lưới.'),
                 ('L1 / R1', 'Đổi hệ trong tab Hệ máy.'),
-                ('↑ rồi ← / →', 'Chọn tab. Nhấn ↓ hoặc A để duyệt nội dung.'),
+                ('Lên', 'Chọn tab bằng trái/phải. Nhấn xuống hoặc A để mở.'),
                 ('SELECT', 'Mở lưới của tab. Ở Hệ máy, chọn hệ để xem game.'),
                 ('A', 'Chơi game, mở ứng dụng hoặc xác nhận.'),
                 ('X', 'Thêm hoặc bỏ sao khi đang xem game ở dải ảnh bìa.'),
