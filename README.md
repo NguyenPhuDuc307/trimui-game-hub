@@ -1,45 +1,77 @@
-# Game Hub cho TrimUI Brick Pro
+# Game Hub
 
-Game Hub là launcher tiếng Việt cho StockOS. Bạn có thể duyệt game, chọn hệ máy, đánh dấu yêu thích, mở ứng dụng và chạy các port đã cài trên thẻ.
+Game Hub là trình khởi chạy trò chơi và ứng dụng dành cho TrimUI Brick Pro chạy StockOS. Giao diện tiếng Việt cho phép duyệt thư viện theo hệ máy, truy cập trò chơi gần đây và quản lý danh sách yêu thích. Game Hub sử dụng trình giả lập, trò chơi và ảnh bìa đã có trên thẻ SD.
+
+## Yêu cầu hệ thống
+
+| Thành phần | Yêu cầu |
+| --- | --- |
+| Thiết bị đã kiểm thử | TrimUI Brick Pro (TG4040), màn hình 1024 × 768 |
+| Hệ điều hành | StockOS với bộ tệp hệ thống trên thẻ SD, bao gồm `System/etc/ex_config` |
+| Môi trường chạy | Python 3.9 trở lên, SDL2, SDL2_image và SDL2_ttf. Phiên bản Python đã kiểm thử là 3.11.8. |
 
 <a name="install"></a>
 
-## Cài lên máy khác
+## Cài đặt
 
-1. Dùng **TrimUI Brick Pro (TG4040), màn hình 1024 × 768**, với thẻ SD đã chạy được StockOS. Bản này cần môi trường trên thẻ có `System/etc/ex_config`, Python 3.9 trở lên và các thư viện SDL2, SDL2_image, SDL2_ttf tương thích. Máy dùng để kiểm tra có Python 3.11.8. Các mẫu TrimUI và hệ điều hành khác chưa được kiểm tra.
-2. Tải và giải nén [**GameHub-1.0.1-StockOS.zip**](https://github.com/NguyenPhuDuc307/trimui-game-hub/releases/download/v1.0.1/GameHub-1.0.1-StockOS.zip) trên máy tính. Tắt máy chơi game trước khi tháo thẻ, rồi cắm thẻ vào đầu đọc.
-3. Mở thư mục **Apps** ở gốc thẻ. Chép thư mục **GameHub** từ thư mục **Apps** vừa giải nén vào đó. Kiểm tra trên thẻ có đúng đường dẫn `Apps/GameHub/config.json` và `Apps/GameHub/launch.sh`. Khi cập nhật bản cũ, chép đè các tệp cùng tên để giữ danh sách yêu thích và cài đặt riêng.
-4. Tháo thẻ an toàn, lắp lại và bật máy. Vào **Apps → Game Hub**. Mở tab **Tất cả**, chọn một game đang có trên thẻ rồi nhấn **A** để thử.
+1. Tải gói [GameHub-1.0.1-StockOS.zip](https://github.com/NguyenPhuDuc307/trimui-game-hub/releases/download/v1.0.1/GameHub-1.0.1-StockOS.zip) và giải nén trên máy tính.
+2. Tắt TrimUI, tháo thẻ SD và kết nối thẻ với máy tính.
+3. Trong thư mục vừa giải nén, mở `Apps` rồi chép thư mục `GameHub` vào thư mục `Apps` ở gốc thẻ. Đường dẫn sau khi chép phải là `Apps/GameHub/config.json`.
+4. Ngắt kết nối thẻ an toàn, lắp lại thẻ và khởi động TrimUI. Chọn **Apps → Game Hub**. Để kiểm tra thư viện, mở tab **Tất cả**, chọn một trò chơi và nhấn **A**.
 
-Game Hub đọc cấu hình hệ máy từ `Emus/*/config.json`, game từ `Roms/` và port từ `Ports/*/config.json`. Máy nhận dùng bộ giả lập, game và ảnh bìa của chính thẻ đó.
+### Cập nhật
 
-## Phím điều khiển
+Thoát Game Hub bằng cách giữ **START** trong 1,5 giây. Thực hiện lại các bước cài đặt và chỉ chép đè các tệp có trong gói mới. Nếu trình quản lý tệp yêu cầu chọn cách xử lý thư mục, chọn **hợp nhất** để giữ các tệp dữ liệu hiện có.
 
-| Phím | Thao tác |
+### Khởi động cùng StockOS
+
+Sau khi xác nhận Game Hub mở được từ menu **Apps**, chép `Optional/gamehub-autostart.sh` từ gói cài đặt vào `System/starts/` trên thẻ SD. Từ lần khởi động tiếp theo, StockOS sẽ tự mở Game Hub. Để tắt tùy chọn này, xóa `System/starts/gamehub-autostart.sh`.
+
+## Sử dụng
+
+| Phím | Chức năng |
 | --- | --- |
-| D-pad hoặc cần analog | Di chuyển |
-| L1 / R1 | Đổi tab |
-| SELECT | Mở hoặc đóng lưới của tab hiện tại. Tab Ứng dụng đã hiển thị dạng lưới. |
-| A / B | Mở mục đang chọn / quay lại |
-| X | Thêm hoặc bỏ yêu thích khi duyệt game ở màn hình chính |
-| Y | Mở đồng hồ AOD với màn hình ở độ sáng thấp nhất và LED trang trí tắt. Nhấn Y hoặc B để trở lại độ sáng và trạng thái LED trước đó. |
+| D-pad hoặc cần analog | Di chuyển vùng chọn |
+| L1 / R1 | Chuyển sang tab trước hoặc sau |
+| SELECT | Mở hoặc đóng lưới lựa chọn của tab hiện tại. Tab **Ứng dụng** luôn dùng bố cục lưới. |
+| A | Mở mục đang chọn |
+| B | Quay lại từ menu hoặc thoát chế độ đồng hồ |
+| X | Thêm hoặc bỏ trò chơi đang chọn khỏi danh sách yêu thích trên màn hình chính |
+| Y | Bật hoặc tắt chế độ đồng hồ (AOD) |
 | Giữ START 1,5 giây | Thoát Game Hub về StockOS |
 
-Trong launcher, vào **Ứng dụng → Cài đặt Game Hub → Hướng dẫn** để xem lại các phím.
+Trong **Ứng dụng → Cài đặt Game Hub**, bạn có thể chỉnh thời gian chuyển slide, chọn mặt đồng hồ hoặc mở **Hướng dẫn** để tra cứu phím. Khi AOD hoạt động, Game Hub giữ máy thức, hạ độ sáng màn hình xuống mức thấp nhất và tắt LED trang trí. Khi thoát AOD, ứng dụng khôi phục độ sáng và trạng thái LED trước đó.
 
-## Tự mở khi bật máy (tùy chọn)
+## Khắc phục sự cố
 
-Sau khi mở thử thành công từ Apps, chép `Optional/gamehub-autostart.sh` từ gói cài vào `System/starts/` trên thẻ của Brick Pro. Khi bật máy lần sau, StockOS sẽ chuyển từ menu chính sang Game Hub. Để khôi phục cách khởi động cũ, xóa riêng `System/starts/gamehub-autostart.sh` rồi khởi động lại.
+| Hiện tượng | Cách kiểm tra |
+| --- | --- |
+| Game Hub không xuất hiện trong **Apps** | Kiểm tra `config.json` và `launch.sh` nằm trực tiếp trong `Apps/GameHub/`. |
+| Mở ứng dụng rồi lập tức quay về StockOS | Kiểm tra `System/etc/ex_config` trên thẻ. Nếu đã có `Apps/GameHub/hub.log`, xem thông báo lỗi Python, thư viện SDL hoặc thiết bị điều khiển. Game Hub nhận tay cầm qua tên `TRIMUI Player1`. |
+| Thiếu trò chơi hoặc hệ máy | Thử mở trò chơi từ StockOS. Đối chiếu vị trí ROM trong `Roms/` với `rompath`, phần mở rộng với `extlist` và đường dẫn trình giả lập với `launch` trong `Emus/<hệ máy>/config.json`. |
+| Thiếu trò chơi ở tab **Ports** | Kiểm tra cấu hình `Ports/<tên port>/config.json` và tệp khởi chạy mà trường `launch` trỏ tới. |
 
-## Khắc phục và gỡ cài đặt
+## Gỡ cài đặt
 
-- **Không thấy Game Hub trong Apps.** Kiểm tra thư mục có bị lồng thành `Apps/Apps/GameHub` hoặc `Apps/GameHub/GameHub` khi giải nén hay không.
-- **Bấm mở rồi quay lại menu.** Xem `Apps/GameHub/hub.log` trên thẻ. Nếu thiếu `python3`, thư viện SDL hoặc chưa có `System/etc/ex_config`, kiểm tra lại bộ tệp SD StockOS dành cho đúng mẫu máy. Nếu báo không tìm thấy tay cầm, bản này cần thiết bị đầu vào mang tên `TRIMUI Player1`.
-- **Thư viện trống.** Thử mở cùng game từ StockOS, rồi kiểm tra `rompath`, `extlist` và `launch` trong cấu hình hệ máy.
-- **Gỡ Game Hub.** Xóa hook tự khởi động nếu đã bật. Nếu muốn giữ dữ liệu để cài lại, sao lưu `favorites.json`, `recent.json` và `preferences.json` trong `Apps/GameHub/` trước khi xóa thư mục này. Game và save nằm ngoài thư mục launcher.
+1. Xóa `System/starts/gamehub-autostart.sh` nếu đã bật chế độ khởi động cùng StockOS.
+2. Để sử dụng lại dữ liệu cá nhân khi cài lại, sao lưu `favorites.json` (yêu thích), `recent.json` (lịch sử) và `preferences.json` (cài đặt) từ `Apps/GameHub/`.
+3. Xóa thư mục `Apps/GameHub/`. Trò chơi và dữ liệu lưu của trình giả lập nằm ngoài thư mục này.
 
-## Mã nguồn và giấy phép
+## Đóng gói từ mã nguồn
 
-Giải nén gói **source**, mở terminal trong thư mục có `package.py` và chạy `python3 package.py`. Hai gói ZIP và tệp SHA-256 được tạo trong `dist/`. Trên macOS có thể kiểm tra các gói trong cùng thư mục bằng `shasum -a 256 -c SHA256SUMS.txt`.
+Tại thư mục gốc của dự án, chạy:
 
-Mã Python, shell script và ảnh giao diện đi kèm được phát hành theo [giấy phép MIT](LICENSE). Font Roboto Regular 2.137, © 2011 Google Inc., dùng [giấy phép Apache 2.0](licenses/Roboto-Apache-2.0.txt). Biểu tượng hệ máy và ảnh bìa mà launcher đọc từ thẻ thuộc về chủ sở hữu tương ứng.
+```sh
+python3 package.py
+```
+
+Thư mục `dist/` chứa gói cài đặt StockOS, gói mã nguồn và tệp `SHA256SUMS.txt`. Để kiểm tra các gói trên macOS, chạy:
+
+```sh
+cd dist
+shasum -a 256 -c SHA256SUMS.txt
+```
+
+## Giấy phép
+
+Mã nguồn và hình ảnh giao diện đi kèm được phát hành theo [giấy phép MIT](LICENSE). Phông chữ Roboto Regular 2.137 (© 2011 Google Inc.) sử dụng [giấy phép Apache 2.0](licenses/Roboto-Apache-2.0.txt). Biểu tượng hệ máy và ảnh bìa đọc từ thẻ SD thuộc về chủ sở hữu tương ứng.
