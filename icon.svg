@@ -1,16 +1,23 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" role="img" aria-labelledby="title">
   <title id="title">Game Hub</title>
   <defs>
-    <linearGradient id="violet" x1="32" y1="40" x2="90" y2="92" gradientUnits="userSpaceOnUse">
-      <stop stop-color="#997BE9"/>
-      <stop offset="1" stop-color="#6846BF"/>
+    <linearGradient id="shell" x1="30" y1="20" x2="92" y2="110" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#A08CF7"/><stop offset=".5" stop-color="#8063DC"/><stop offset="1" stop-color="#6248B7"/>
+    </linearGradient>
+    <linearGradient id="glass" x1="40" y1="32" x2="86" y2="68" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#5946A0"/><stop offset="1" stop-color="#38275F"/>
     </linearGradient>
   </defs>
   <rect width="128" height="128" rx="28" fill="#F1ECFD"/>
-  <path fill="url(#violet)" fill-rule="evenodd" d="
-    M48 39 H80 Q95 39 99 55 L105 79
-    C108 91 96 97 87 89 L77 80 H51 L41 89
-    C32 97 20 91 23 79 L29 55 Q33 39 48 39 Z
-    M45 49 H52 V56 H59 V63 H52 V70 H45 V63 H38 V56 H45 Z
-    M85 59 A6 6 0 1 1 73 59 A6 6 0 1 1 85 59 Z"/>
+  <g transform="translate(17.92 17.92) scale(.72)">
+    <g transform="rotate(-8 64 64)">
+      <rect x="26" y="16" width="76" height="100" rx="15" fill="#513794"/>
+      <rect x="25" y="11" width="76" height="100" rx="15" fill="url(#shell)"/>
+      <rect x="34" y="23" width="58" height="45" rx="8" fill="url(#glass)"/>
+      <path d="M57 35 Q57 32 60 34 L74 43 Q77 45 74 47 L60 56 Q57 58 57 55Z" fill="#F5ECFF"/>
+      <path d="M46 77h8v8h8v8h-8v8h-8v-8h-8v-8h8z" fill="#3E2B71"/>
+      <circle cx="84" cy="82" r="5.8" fill="#F3D8FF"/>
+      <circle cx="72" cy="94" r="5.8" fill="#D4BCFF"/>
+    </g>
+  </g>
 </svg>
