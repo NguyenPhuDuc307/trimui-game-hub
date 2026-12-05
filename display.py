@@ -274,7 +274,8 @@ class Display:
         if guide:
             shortcuts = (
                 ('D-pad / Joystick', 'Di chuyển trong danh sách hoặc lưới.'),
-                ('L1 / R1', 'Chuyển tab.'),
+                ('L1 / R1', 'Chuyển sang hệ máy trước hoặc sau.'),
+                ('↑ rồi ← / →', 'Chọn tab. Nhấn ↓ hoặc A để duyệt nội dung.'),
                 ('SELECT', 'Mở lưới của tab. Ở Hệ máy, chọn hệ để xem game.'),
                 ('A', 'Chơi game, mở ứng dụng hoặc xác nhận.'),
                 ('X', 'Thêm hoặc bỏ sao khi đang xem game ở dải ảnh bìa.'),
@@ -285,7 +286,7 @@ class Display:
             self.text(62,126,'Trong cài đặt, dùng lên/xuống để chọn mục, trái/phải để chỉnh.',24,INK)
             self.text(62,162,'Game Hub tự lưu ngay khi bạn thay đổi.',22,DIM)
             for i,(button,description) in enumerate(shortcuts):
-                y = 224+i*54
+                y = 219+i*52
                 self.text(62,y,button,23,ACCENT)
                 self.text(274,y,description,23,INK,700)
         else:
@@ -340,7 +341,7 @@ class Display:
     def star(self, x, y, variant, size=30):
         copy(self.r, self.stars, c.byref(Rect(30*variant,0,30,30)), c.byref(Rect(x,y,size,size)))
 
-    def draw(self, page, games, index, favorites, focus, cover_offset=0):
+    def draw(self, page, games, index, favorites, focus, cover_offset=0, tabs_focused=False):
         blend_mode(self.r, 1)
         self.box(0, 0, 1024, 768, (19, 30, 54))
         if games and TABS[page] != 'Ứng dụng':
@@ -352,21 +353,19 @@ class Display:
             copy(self.r, self.scrim, None, None)
         else:
             self.shade(0, 0, 1024, 768, 185)
-        self.text(26, 41, 'L1', 16, DIM)
         x = 69
         for tab, label in enumerate(TABS):
             width = 30 if label=='Yêu thích' else self.width(label, 22)
             if tab==page:
-                self.pill(x-13, 29, width+26, 45, INK)
+                self.pill(x-13, 29, width+26, 45, ACCENT if tabs_focused else INK)
             if label=='Yêu thích':
                 self.star(x,36,1 if tab==page else 0)
             else:
                 self.text(x, 38, label, 22, BG if tab==page else INK)
             x += width+30
-        self.text(x-6, 41, 'R1', 16, DIM)
         self.status()
         if TABS[page] == 'Ứng dụng':
-            self.paint_tiles([(app.title, app.art) for app in games], index)
+            self.paint_tiles([(app.title, app.art) for app in games], index, not tabs_focused)
             self.text(64, 705, f'{index+1} / {len(games)}', 21, DIM)
             self.text(571, 710, 'Mở', 21, INK)
             self.text(738, 710, 'Giữ START   Thoát', 21, DIM)
@@ -382,7 +381,7 @@ class Display:
                 side = round(105 + 38*weight)
                 left = round(x)
                 top = 132 - round(16*weight)
-                if pos==index:
+                if pos==index and not tabs_focused:
                     self.box(left-4, top-4, side+8, side+8, ACCENT)
                     self.box(left-2, top-2, side+4, side+4, BG)
                 self.box(left, top, side, side, PANEL)
@@ -457,13 +456,13 @@ class Display:
             self.text(64, 702, f'{selected+1} / {len(items)}', 21, DIM)
         self.text(852, 702, 'B   Đóng', 22, INK)
 
-    def paint_tiles(self, items, selected):
+    def paint_tiles(self, items, selected, focused=True):
         first_row = max(0, selected//GRID_COLUMNS-GRID_ROWS+1)
         start = first_row*GRID_COLUMNS
         for offset, (label,path) in enumerate(items[start:start+GRID_COLUMNS*GRID_ROWS]):
             row, column = divmod(offset, GRID_COLUMNS)
             x, y = 60+column*230, 118+row*184
-            active = start+offset == selected
+            active = focused and start+offset == selected
             if active:
                 self.box(x-3, y-3, 219, 171, ACCENT)
             self.box(x, y, 213, 165, (39, 60, 84) if active else PANEL)

@@ -34,7 +34,8 @@ Sau khi xác nhận Game Hub mở được từ menu **Apps**, chép `Optional/g
 | Phím | Chức năng |
 | --- | --- |
 | D-pad hoặc cần analog | Di chuyển vùng chọn |
-| L1 / R1 | Chuyển sang tab trước hoặc sau |
+| L1 / R1 | Chuyển sang hệ máy trước hoặc sau từ màn hình chính |
+| ↑ rồi ← / → | Chọn tab. Nhấn ↓ hoặc A để duyệt nội dung. Trong lưới ứng dụng, nhấn ↑ từ hàng đầu. |
 | SELECT | Mở hoặc đóng lưới lựa chọn của tab hiện tại. Tab **Ứng dụng** luôn dùng bố cục lưới. |
 | A | Mở mục đang chọn |
 | B | Quay lại từ menu hoặc thoát chế độ đồng hồ |

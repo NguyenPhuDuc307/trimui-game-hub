@@ -207,6 +207,7 @@ def main():
     page=0
     positions={}
     picker = None
+    tabs_focused = False
     while True:
         screen=Display()
         fd=controller()
@@ -244,7 +245,7 @@ def main():
                 if dirty or slide_start or now >= refresh_at:
                     if picker is None:
                         screen.draw(page,games,i,lib.favorites,focus,
-                                    round(80*(1-progress)**3) if automatic else 0)
+                                    round(80*(1-progress)**3) if automatic else 0, tabs_focused)
                     else:
                         screen.draw_menu(tab, menu_items, picker)
                     dirty=False
@@ -254,7 +255,7 @@ def main():
                 act = controls.next(fd, 0.012 if slide_start else 0.045)
                 if act or controls.start_pressed is not None:
                     auto_at = time.monotonic()+8
-                if (prefs['slideshow'] and not act and picker is None and tab!='Ứng dụng' and len(games)>1
+                if (prefs['slideshow'] and not tabs_focused and not act and picker is None and tab!='Ứng dụng' and len(games)>1
                         and time.monotonic() >= auto_at):
                     positions[key] = (i+1) % len(games)
                     origin = i if positions[key] else 0
@@ -289,14 +290,22 @@ def main():
                             picker = None
                         dirty = True
                         continue
-                    if act=='menu':
+                    if act in ('prev','next') and systems:
+                        page = TABS.index('Hệ máy')
+                        system_index = (system_index + (1 if act=='next' else -1)) % len(systems)
+                        tabs_focused = False
+                    elif act=='menu':
                         if tab=='Ứng dụng':
                             continue
+                        tabs_focused = False
                         picker = menu_index
-                    if act=='back':continue
-                    if act in ('prev','next'):page=(page+(1 if act=='next' else -1))%len(TABS)
-                    elif act in ('up','down') and tab=='Hệ máy' and systems:
-                        system_index=(system_index+(1 if act=='down' else -1))%len(systems)
+                    elif tabs_focused:
+                        if act in ('left','right'):
+                            page = (page + (1 if act=='right' else -1)) % len(TABS)
+                        elif act in ('down','play','back'):
+                            tabs_focused = False
+                    elif act=='up' and (tab!='Ứng dụng' or i<GRID_COLUMNS):
+                        tabs_focused = True
                     elif tab=='Ứng dụng' and act in DIRECTIONS:
                         positions[key] = grid_move(i, len(apps), act)
                     elif act in ('left','right') and games:

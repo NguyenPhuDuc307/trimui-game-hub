@@ -66,7 +66,10 @@ class Library:
             if not launch.is_file():
                 launch = (config.parent / cfg['launch'].replace(r'\ ', ' ')).resolve()
             if launch.is_file():
-                game = Game(cfg.get('label',config.parent.name),'PORTS',launch,config.parent,'',config.parent/cfg.get('icon','icon.png'))
+                cover = config.parent/'cover.png'
+                if not cover.is_file():
+                    cover = config.parent/cfg.get('icon','icon.png')
+                game = Game(cfg.get('label',config.parent.name),'PORTS',launch,config.parent,'',cover)
                 self.add(game)
                 self.by_launch[str(launch)] = game
         for group in self.groups.values():
