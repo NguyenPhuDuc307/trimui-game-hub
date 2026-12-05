@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 from dataclasses import dataclass
 
@@ -91,16 +92,30 @@ class Library:
         self.favorites=[k for k in read_json(APP/'favorites.json',[]) if k in self.games]
 
     def all_games(self):
-        # These Ports entries run the same JARs as their Java counterparts.
-        shared_java_titles = {
-            'Age of Empires III', "Assassin's Creed", 'Castlevania - Aria of Sorrow',
-            'Castlevania - Order of Shadows', 'Diamond Rush', 'Prince of Persia',
+        # These StockOS port packages launch Java games.
+        java_ports = {
+            'ageofempiresiii', 'assassinscreed', 'castlevaniaariaofsorrow',
+            'castlevaniaorderofshadows', 'diamondrush', 'iceage4-plus', 'princeofpersia',
         }
-        port_titles = {game.title for game in self.groups.get('PORTS', [])}
-        hidden_java = shared_java_titles & port_titles
-        entries = (game for game in self.games.values()
-                   if not (game.system == 'JAVA' and game.title in hidden_java))
-        return sorted(entries, key=lambda game: (game.title.casefold(), game.system))
+        console_and_ports = []
+        java_by_title = {}
+        def title_key(title):
+            # Ignore common ROM region tags while preserving subtitles and editions.
+            title = re.sub(r'\s*\((?:USA|Europe|Japan|World)(?:, (?:USA|Europe|Japan|World))*\)', '', title, flags=re.I)
+            return ' '.join(re.findall(r'[^\W_]+', title.casefold()))
+
+        for game in self.games.values():
+            wrapper = game.system == 'PORTS' and game.cwd.name in java_ports
+            if game.system == 'JAVA' or wrapper:
+                key = title_key(game.title)
+                if wrapper or key not in java_by_title:
+                    java_by_title[key] = game
+            else:
+                console_and_ports.append(game)
+        for game in console_and_ports:
+            java_by_title.pop(title_key(game.title), None)
+        order = lambda game: (game.title.casefold(), game.system)
+        return sorted(console_and_ports, key=order) + sorted(java_by_title.values(), key=order)
 
     def add(self,game):
         self.games[game.key]=game
