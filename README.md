@@ -2,6 +2,8 @@
 
 Game Hub là launcher tiếng Việt cho StockOS. Bạn có thể duyệt game, chọn hệ máy, đánh dấu yêu thích, mở ứng dụng và chạy các port đã cài trên thẻ.
 
+<a name="install"></a>
+
 ## Cài lên máy khác
 
 1. Dùng **TrimUI Brick Pro (TG4040), màn hình 1024 × 768**, với thẻ SD đã chạy được StockOS. Bản này cần môi trường trên thẻ có `System/etc/ex_config`, Python 3.9 trở lên và các thư viện SDL2, SDL2_image, SDL2_ttf tương thích. Máy dùng để kiểm tra có Python 3.11.8. Các mẫu TrimUI và hệ điều hành khác chưa được kiểm tra.
