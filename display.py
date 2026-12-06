@@ -54,7 +54,7 @@ INK=(240,245,249)
 DIM=(169,187,204)
 GRID_COLUMNS = 4
 GRID_ROWS = 3
-ENGINEER_SLOTS = (322, 412, 508, 538, 628)
+ENGINEER_SLOTS = (208, 298, 394, 424, 514)
 
 @lru_cache(maxsize=8)
 def clock_boards(digits):
@@ -108,11 +108,13 @@ class Display:
         self.system_icons = {}
         self.menu_texture = create_texture(self.r, 0x16762004, 2, 1024, 768)
         self.menu_key = None
+        self.workshop = None
         self.stars, _, _ = self.make_texture(load(bytes(Path(__file__).with_name('stars.png'))))
         self.status_icons, _, _ = self.make_texture(load(bytes(Path(__file__).with_name('status-icons.png'))))
         self.scrim, _, _ = self.make_texture(load(bytes(Path(__file__).with_name('scrim.png'))))
 
     def close(self):
+        if self.workshop:destroy(self.workshop)
         if self.menu_texture:destroy(self.menu_texture)
         if self.scrim:destroy(self.scrim)
         if self.performance_icon:destroy(self.performance_icon)
@@ -261,58 +263,23 @@ class Display:
             for px in (x+edge, x+width-edge-1):
                 fill(self.r, c.byref(Rect(px,y+row,1,1)))
 
-    def farm_sign(self):
-        walnut, edge, brass = (88,53,44), (49,34,33), (191,142,79)
-        for x in (320,672):
-            self.box(x,382,28,55,edge)
-            self.box(x+3,383,22,49,walnut)
-            self.box(x+6,390,4,40,(132,87,57))
-            self.box(x+2,412,24,4,brass)
-            self.box(x-5,431,38,7,(91,83,72))
-            self.box(x-8,438,44,4,(57,54,49))
-
-        # Stepped cornice and carved sunrise above a recessed, stained face.
-        self.box(271,218,482,171,edge)
-        self.box(276,215,472,170,walnut)
-        self.box(280,223,464,154,(133,85,59))
-        self.box(287,229,450,145,(52,40,36))
-        self.box(291,233,442,137,(161,117,72))
-        self.box(294,236,436,131,(38,46,43))
-        for row,tone in enumerate(((55,65,59),(52,61,55),(49,58,54))):
-            y = 239+row*42
-            self.box(297,y,430,40,tone)
-            self.box(298,y,428,1,(76,80,65))
-            for dx in (8,129,285):
-                gx = 297+dx+row*7
-                self.box(gx,y+17,24,1,(62,71,62))
-                self.box(gx+22,y+16,14,1,(62,71,62))
-        self.box(267,213,490,6,(154,100,65))
-        self.box(273,210,478,3,(217,162,99))
-        self.box(270,380,484,6,(131,83,55))
-        self.box(278,386,468,5,(72,47,37))
-        self.box(287,391,450,3,(47,35,32))
-        for k in range(7):
-            self.box(469+5*k,207-3*k,86-10*k,4,walnut)
-            self.box(469+5*k,207-3*k,5,2,brass)
-            self.box(550-5*k,207-3*k,5,2,brass)
-        for dx,dy,w,h in ((-10,0,20,3),(-7,-4,14,4),(-3,-7,6,3),
-                           (-1,-13,2,3),(-12,-8,3,2),(9,-8,3,2)):
-            self.box(512+dx,207+dy,w,h,(228,178,107))
-        for x,sx in ((281,1),(743,-1)):
-            for y,sy in ((224,1),(375,-1)):
-                self.box(min(x,x+sx*22),min(y,y+sy*3),23,4,brass)
-                self.box(min(x,x+sx*3),min(y,y+sy*17),4,18,brass)
-                self.box(x+sx*7-2,y+sy*7-2,5,5,(216,170,101))
-                self.box(x+sx*7-1,y+sy*7-1,2,2,edge)
-        # Sunflower rooted beside the left post.
-        self.box(279,373,4,56,(91,123,57))
-        for x,y in ((268,396),(283,385)):
-            self.box(x,y,10,5,(115,151,68))
-            self.box(x+3,y+5,7,3,(81,111,55))
-        for dx,dy in ((-5,-14),(4,-11),(8,-4),(5,5),(-4,9),(-12,5),(-15,-4),(-12,-11)):
-            self.box(281+dx,369+dy,8,8,(219,161,64))
-        self.box(275,363,12,12,(115,68,39))
-        self.box(277,365,4,4,(156,94,48))
+    def farm_workshop(self, door):
+        if self.workshop is None:
+            self.workshop, _, _ = self.make_texture(load(bytes(Path(__file__).with_name('farm-workshop.png'))))
+            if self.workshop:
+                texture_filter(self.workshop,0)
+        if self.workshop:
+            copy(self.r,self.workshop,None,c.byref(Rect(92,81,840,560)))
+        # The painted door slides into its frame as the worker leaves.
+        width = round(33*(1-door))
+        if width:
+            self.box(724,354,width,60,(75,43,24))
+            for offset in range(2,width,7):
+                self.box(724+offset,355,min(5,width-offset),57,(111,64,32))
+            self.box(724,369,width,3,(70,56,42))
+            self.box(724,400,width,3,(70,56,42))
+            if width>=8:
+                self.box(724+width-7,386,4,4,(219,169,87))
 
     def clock_board(self, x, y, w, h):
         self.box(x+2,y+3,w,h,(54,34,25))
@@ -330,32 +297,6 @@ class Display:
         for nx,ny in nails:
             self.box(nx,ny,3,3,(84,70,55))
             self.box(nx,ny,2,1,(218,208,173))
-
-    def farm_cottage(self, door):
-        wood, trim = (125,79,49), (72,47,36)
-        self.box(799,354,116,88,trim)
-        self.box(803,355,108,83,wood)
-        for y in range(363,437,12):
-            self.box(803,y,108,2,(102,63,43))
-        self.box(884,308,12,31,trim)
-        self.box(882,306,16,5,(168,103,73))
-        for row in range(11):
-            self.box(852-6*row,315+4*row,12+12*row,4,
-                     (172,86,62) if row%3 else (144,70,52))
-        self.box(787,359,140,4,trim)
-        self.box(816,374,30,29,trim)
-        self.box(819,377,24,23,(227,177,96))
-        self.box(829,377,3,23,wood)
-        self.box(819,387,24,3,wood)
-        self.box(859,386,33,54,trim)
-        self.box(862,389,27,49,(45,35,32))
-        width = max(3,round(27*(1-door)))
-        self.box(862,389,width,49,(164,109,64))
-        if width>9:
-            self.box(862+width-7,414,3,4,(239,197,114))
-        self.box(854,439,42,5,(138,112,87))
-        for x,y in ((761,444),(782,446),(808,442),(833,445)):
-            self.box(x,y,13,3,(91,77,62))
 
     def farm_worker(self, x, ground, pose, frame, face_right):
         # 16-pixel sprite facing left. Hat, kerchief and apron share an outline.
@@ -403,11 +344,11 @@ class Display:
         dx, dy = cos(angle), -sin(angle)
         def point(length, width):
             return round(x+length*dx-width*dy), round(base+length*dy+width*dx)
-        for length in range(0,156,3):
+        for length in range(0,175,3):
             for width in (-8,8):
                 px,py = point(length,width)
                 self.box(px,py,4,4,(164,108,63))
-        for length in range(6,154,12):
+        for length in range(6,174,12):
             for width in range(-6,9,3):
                 px,py = point(length,width)
                 self.box(px,py,4,3,(214,163,99))
@@ -420,8 +361,7 @@ class Display:
             return max(0,min(1,value))
         def mix(start,end,fraction):
             return round(start+(end-start)*ramp(fraction))
-        self.farm_cottage(ramp(min(elapsed,duration-elapsed)*3) if working else 0)
-        self.farm_sign()
+        self.farm_workshop(ramp(min(elapsed,duration-elapsed)*3) if working else 0)
         boards = clock_boards(digits)
         for dot in (288,330):
             self.box(ENGINEER_SLOTS[2],dot,10,10,(202,153,95))
@@ -431,7 +371,7 @@ class Display:
                 self.clock_board(*board)
             return
 
-        home, floor_y = 875,444
+        home, floor_y = 742,466
         jobs = engineer_jobs(old_digits,digits)
         old = clock_boards(old_digits)
         slot = (duration-5)/len(jobs)
@@ -478,7 +418,7 @@ class Display:
                 continue
             fall = ramp(age/.56)
             px = mix(ox,land,fall)
-            py = mix(oy,436-i%3*4,fall*fall)-round(12*sin(pi*fall))
+            py = mix(oy,floor_y-8-i%3*4,fall*fall)-round(12*sin(pi*fall))
             pw,ph = mix(w,31,fall),mix(h,5,fall)
             self.box(px,py,pw,ph,(202,148,83))
             self.box(px+1,py,max(1,pw-2),2,(240,193,120))
@@ -494,6 +434,10 @@ class Display:
         walking = (phase<.52 or .76<=phase<1 or returning)
         pose = 'sweep' if sweeping else 'hammer' if target else 'walk'
         frame = 1+int(elapsed*7)%2 if walking and pose=='walk' else int(elapsed*8)%2
+        if index==0 and phase<.24:
+            ground = mix(423,floor_y,phase/.24)
+        if returning:
+            ground = mix(floor_y,423,(cleanup-2.35)/1.5)
         self.farm_worker(x,ground,pose,frame,returning or sweeping)
         if target:
             bx,by,_,_ = target
