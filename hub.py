@@ -7,7 +7,7 @@ import struct
 import subprocess
 import time
 from pathlib import Path
-from display import Display, GRID_COLUMNS, TABS, sdl
+from display import Display, GRID_COLUMNS, TABS, sdl, engineer_duration
 from library import APP, read_json, Library, installed_apps, open_stock_settings
 
 EVENT=struct.Struct('@llHHi')
@@ -199,7 +199,7 @@ def show_aod(screen, controls, fd, style):
                 animating = animation_start is not None
                 if screen.update_status() or changed or animating:
                     elapsed = tick-animation_start if animating else 0
-                    if animating and elapsed >= 12:
+                    if animating and elapsed >= engineer_duration(old_digits, time.strftime('%H:%M', now)):
                         animation_start = None
                         animating = False
                     screen.draw_clock(now, style, old_digits if animating else '', elapsed)

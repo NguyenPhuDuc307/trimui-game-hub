@@ -1,7 +1,7 @@
 import calendar
 import ctypes as c
 from pathlib import Path
-from math import floor, sqrt, sin
+from math import floor, sqrt, sin, cos, pi
 import time
 from library import NAMES
 
@@ -54,6 +54,11 @@ DIM=(169,187,204)
 GRID_COLUMNS = 4
 GRID_ROWS = 3
 ENGINEER_SLOTS = (322, 412, 508, 538, 628)
+
+def engineer_duration(before, after):
+    return 0.8 + 8.5*sum(a!=b for a,b in zip(before,after)) + 2.5
+
+
 TABS=('Gần đây', 'Tất cả', 'Yêu thích', 'Hệ máy', 'Ứng dụng', 'Ports')
 blend_mode=bind(sdl,'SDL_SetRenderDrawBlendMode',I,P,I)
 
@@ -242,23 +247,48 @@ class Display:
                 fill(self.r, c.byref(Rect(px,y+row,1,1)))
 
     def farm_sign(self):
-        # Two posts and three planks, drawn again under the roller's clip.
-        for x in (324,674):
-            self.box(x,386,17,46,(78,46,33))
-            self.box(x+4,386,4,43,(143,89,51))
-            for dx,dy in ((-9,0),(-4,4),(18,2),(22,-3)):
-                self.box(x+dx,430+dy,4,7,(94,129,67))
-        self.box(280,222,464,168,(65,40,32))
-        for row in range(3):
-            y = 226+row*53
-            self.box(284,y,456,51,(99+row*3,60+row*2,42))
-            self.box(288,y,448,3,(160,107,65))
-            self.box(288,y+47,448,3,(78,46,35))
-            for x in (292,726):
-                self.box(x,y+20,5,5,(58,41,36))
-                self.box(x,y+20,3,2,(186,147,97))
-            self.box(302+row*9,y+38,15,2,(123,78,49))
-            self.box(697-row*5,y+9,17,2,(123,78,49))
+        walnut, edge, brass = (88,53,44), (49,34,33), (191,142,79)
+        for x in (320,672):
+            self.box(x,382,28,55,edge)
+            self.box(x+3,383,22,49,walnut)
+            self.box(x+6,390,4,40,(132,87,57))
+            self.box(x+2,412,24,4,brass)
+            self.box(x-5,431,38,7,(91,83,72))
+            self.box(x-8,438,44,4,(57,54,49))
+
+        # Stepped cornice and carved sunrise above a recessed, stained face.
+        self.box(271,218,482,171,edge)
+        self.box(276,215,472,170,walnut)
+        self.box(280,223,464,154,(133,85,59))
+        self.box(287,229,450,145,(52,40,36))
+        self.box(291,233,442,137,(161,117,72))
+        self.box(294,236,436,131,(38,46,43))
+        for row,tone in enumerate(((55,65,59),(52,61,55),(49,58,54))):
+            y = 239+row*42
+            self.box(297,y,430,40,tone)
+            self.box(298,y,428,1,(76,80,65))
+            for dx in (8,129,285):
+                gx = 297+dx+row*7
+                self.box(gx,y+17,24,1,(62,71,62))
+                self.box(gx+22,y+16,14,1,(62,71,62))
+        self.box(267,213,490,6,(154,100,65))
+        self.box(273,210,478,3,(217,162,99))
+        self.box(270,380,484,6,(131,83,55))
+        self.box(278,386,468,5,(72,47,37))
+        self.box(287,391,450,3,(47,35,32))
+        for k in range(7):
+            self.box(469+5*k,207-3*k,86-10*k,4,walnut)
+            self.box(469+5*k,207-3*k,5,2,brass)
+            self.box(550-5*k,207-3*k,5,2,brass)
+        for dx,dy,w,h in ((-10,0,20,3),(-7,-4,14,4),(-3,-7,6,3),
+                           (-1,-13,2,3),(-12,-8,3,2),(9,-8,3,2)):
+            self.box(512+dx,207+dy,w,h,(228,178,107))
+        for x,sx in ((281,1),(743,-1)):
+            for y,sy in ((224,1),(375,-1)):
+                self.box(min(x,x+sx*22),min(y,y+sy*3),23,4,brass)
+                self.box(min(x,x+sx*3),min(y,y+sy*17),4,18,brass)
+                self.box(x+sx*7-2,y+sy*7-2,5,5,(216,170,101))
+                self.box(x+sx*7-1,y+sy*7-1,2,2,edge)
         # Sunflower rooted beside the left post.
         self.box(279,373,4,56,(91,123,57))
         for x,y in ((268,396),(283,385)):
@@ -361,74 +391,118 @@ class Display:
         layer(head+body+legs[frame if pose=='walk' else 0],0)
         layer(arm,12 if pose=='hammer' else 14)
 
+    def carpenter_ladder(self, x, base, angle):
+        # Rotate both rails and the rungs about the foot of the ladder.
+        dx, dy = cos(angle), -sin(angle)
+        def point(length, width):
+            return round(x+length*dx-width*dy), round(base+length*dy+width*dx)
+        for length in range(0,128,3):
+            for width in (-8,8):
+                px,py = point(length,width)
+                self.box(px,py,4,4,(164,108,63))
+        for length in range(6,126,12):
+            for width in range(-6,9,3):
+                px,py = point(length,width)
+                self.box(px,py,4,3,(214,163,99))
+
     def draw_engineer(self, digits, old_digits, elapsed):
-        y = 240
-        working = bool(old_digits and old_digits != digits and elapsed < 12)
-        door = max(0,min(1,elapsed*3,(12-elapsed)*3)) if working else 0
-        self.farm_cottage(door)
+        changed = [i for i in range(len(old_digits)) if old_digits[i]!=digits[i]][::-1]
+        duration = engineer_duration(old_digits,digits)
+        working = bool(changed and elapsed < duration)
+        def ramp(value):
+            return max(0,min(1,value))
+        def mix(start,end,fraction):
+            return round(start+(end-start)*ramp(fraction))
+        self.farm_cottage(ramp(min(elapsed,duration-elapsed)*3) if working else 0)
         self.farm_sign()
         boards = self.clock_boards(digits)
-        def progress(start, duration):
-            return min(1,max(0,(elapsed-start)/duration))
-        task = None
-        beat = 0
-        if working:
-            old = self.clock_boards(old_digits)
-            # Keep shared slats in place while the carpenter works from right to left.
-            jobs = sorted(old ^ boards, key=lambda r: (r[0], r[1]), reverse=True)
-            boards = old.copy()
-            phase = progress(2.5,4.7)*len(jobs)
-            done = int(phase)
-            boards.symmetric_difference_update(jobs[:done])
-            if done < len(jobs):
-                task = jobs[done]
-                beat = phase-done
-                if beat >= .6:
-                    boards.symmetric_difference_update([task])
-        for board in sorted(boards):
-            self.clock_board(*board)
         for dot in (288,330):
             self.box(ENGINEER_SLOTS[2],dot,10,10,(202,153,95))
             self.box(ENGINEER_SLOTS[2]+3,dot+3,4,4,(97,82,64))
-        if not working or elapsed<.35 or elapsed>11.65:
+        if not working:
+            for board in sorted(boards):
+                self.clock_board(*board)
             return
 
-        site, home = ENGINEER_SLOTS[-1]+95, 875
-        if elapsed<2.5:
-            x = round(home+(site-home)*progress(.35,1.85))
-        elif elapsed<7.2 and task:
-            x = task[0]+27
-        else:
-            x = round(site+(home-site)*progress(9.65,2))
-        walking = .35<elapsed<2.2 or 9.65<elapsed<11.65
-        # The toolbox is carried to the sign, set down, then picked up again.
-        case_x = x+10 if walking or elapsed<.5 or elapsed>=9.65 else site+10
-        case_y = 423 if walking else 432
-        self.box(case_x+4,case_y-4,9,5,(160,122,78))
-        self.box(case_x,case_y,19,10,(157,79,51))
-        self.box(case_x,case_y+3,19,2,(219,148,77))
-        if 2.5<=elapsed<7.2 and task:
-            bx,by,_,_ = task
-            # Climb the short ladder to reach the nail, then swing the claw hammer.
-            for lx in (x-9,x+9):
-                self.box(lx,by+40,3,441-by-40,(133,99,62))
-            for rung in range(by+47,438,11):
-                self.box(x-6,rung,15,3,(182,137,79))
-            y = by-152
-            swing = round(8*abs(sin(beat*3.14159*2)))
-            self.box(bx+5,by+4-swing,3,13,(199,147,87))
-            self.box(bx+1,by+2-swing,12,5,(168,170,157))
-            self.box(bx+9,by+6-swing,4,3,(125,129,121))
-        elif 7.2<=elapsed<9.65:
-            sweep = round(8*sin(elapsed*9))
-            for step in range(8):
-                self.box(x-16+round(sweep*step/7),y+163+step*5,3,6,(167,128,79))
-            self.box(x-23+sweep,y+201,18,4,(222,180,98))
-            for bristle in range(4):
-                self.box(x-23+sweep+bristle*5,y+205,3,4,(185,141,75))
-        pose = 'hammer' if 2.5<=elapsed<7.2 else 'sweep' if 7.2<=elapsed<9.65 else 'walk'
-        frame = (1+int(elapsed*6)%2 if walking else 0) if pose=='walk' else int(elapsed*7)%2
-        self.farm_worker(x,y+208,pose,frame,elapsed>=9.65)
+        home, floor_y = 875,444
+        job = min(len(changed)-1,int(max(0,elapsed-.8)//8.5))
+        phase = elapsed-.8-job*8.5
+        digit = changed[job]
+        site = ENGINEER_SLOTS[digit]+36
+        previous = ENGINEER_SLOTS[changed[job-1]]+36 if job else home
+        partial = list(old_digits)
+        for i in changed[:job]:
+            partial[i] = digits[i]
+        visible = self.clock_boards(''.join(partial))
+        partial[digit] = digits[digit]
+        finished = self.clock_boards(''.join(partial))
+        removed = sorted(visible-finished)
+        added = sorted(finished-visible)
+        debris = []
+        target = None
+        for i,board in enumerate(removed):
+            age = phase-(2.9+1.3*(i+.45)/len(removed))
+            if age<0:
+                if target is None and phase>=2.9:
+                    target = board
+                continue
+            visible.remove(board)
+            fall = ramp(age/.6)
+            bx,by,w,h = board
+            land = site-40+i*9
+            if phase < 7.25+i*.09:
+                debris.append((mix(bx,land,fall),mix(by,437-i%2*5,fall*fall)-round(10*sin(pi*fall)),
+                               mix(w,30,fall),mix(h,5,fall)))
+        for i,board in enumerate(added):
+            step = (phase-4.35)*len(added)/1.65-i
+            if step>=.8:
+                visible.add(board)
+            elif step>=0:
+                target = board
+                bx,by,w,h = board
+                debris.append((mix(site-10,bx,step/.8),mix(319,by,step/.8),
+                               mix(32,w,step/.8),mix(6,h,step/.8)))
+        for board in sorted(visible):
+            self.clock_board(*board)
+        for plank in debris:
+            self.box(*plank,(202,148,83))
+            self.box(plank[0]+1,plank[1],max(1,plank[2]-2),2,(240,193,120))
+
+        if elapsed<.35 or elapsed>duration-.35:
+            return
+        x = mix(previous,site,phase/1.35)
+        returning = phase>=8.5
+        if returning:
+            x = mix(site,home,(phase-8.5)/1.9)
+        lift = ramp((phase-1.35)/.65)*ramp((8.4-phase)/.6)
+        climb = ramp((phase-2)/.9)*ramp((6.95-phase)/.9)
+        ground = floor_y-round(117*climb)
+        angle = lift*pi*.48 + (1-lift)*pi
+        self.carpenter_ladder(x,mix(floor_y-24,floor_y-2,lift),angle)
+        walking = phase<1.35 or returning or 0<climb<1
+        sweeping = 6.95<=phase<7.8
+        pose = 'sweep' if sweeping else 'hammer' if 2.9<=phase<=6.05 else 'walk'
+        frame = 1+int(elapsed*7)%2 if walking else int(elapsed*8)%2 if pose!='walk' else 0
+        self.farm_worker(x,ground,pose,frame,returning)
+        if target:
+            bx,by,_,_ = target
+            hx,hy = bx+4,by+4-round(6*abs(sin(elapsed*21)))
+            # Articulated arm reaches from the ladder to the slat.
+            for j in range(12):
+                self.box(mix(x-14,hx,j/11),mix(ground-32,hy+10,j/11),5,5,
+                         (151,85,62) if j<8 else (226,165,113))
+            self.box(hx,hy+1,3,12,(210,155,87))
+            self.box(hx-4,hy,12,5,(173,177,164))
+        if sweeping:
+            tip = x-27+round(9*sin(phase*15))
+            for j in range(10):
+                self.box(mix(x-13,tip,j/9),ground-31+j*3,3,5,(175,127,71))
+            self.box(tip-5,ground-2,15,5,(214,164,82))
+        # Fresh timber on the outward walk, salvaged timber on the way back.
+        if walking or phase<2 or phase>=7.8:
+            for j in range(3):
+                self.box(x-22+j*2,ground-30-j*5,42,5,(208-j*12,154-j*9,89))
+            self.box(x+2,ground-40,4,15,(107,76,56))
 
     def draw_clock(self, now, style, old_digits='', elapsed=0):
         minute = time.strftime('%H:%M', now)
