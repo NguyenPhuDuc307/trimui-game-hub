@@ -54,16 +54,29 @@ INK=(240,245,249)
 DIM=(169,187,204)
 GRID_COLUMNS = 4
 GRID_ROWS = 3
-ENGINEER_SLOTS = (208, 298, 394, 424, 514)
+# The usable panel is x=184..603, y=251..396. Include the 2x3 px wood shadow.
+SIGN_CENTER_X, SIGN_CENTER_Y = 394, 324
+DIGIT_CENTERS = (-153, -63, 63, 153)
 
 @lru_cache(maxsize=8)
 def clock_boards(digits):
     patterns = ('abcdef','bc','abdeg','abcdg','bcfg','acdfg','acdefg','abc','abcdefg','abcdfg')
     segments = ((9,0,48,11),(57,9,11,40),(57,60,11,40),
                 (9,99,48,11),(0,60,11,40),(0,9,11,40),(9,50,48,11))
-    return frozenset({(slot+x,256+y,w,h) for digit,slot in zip(digits,ENGINEER_SLOTS)
-            if digit != ':' for name,(x,y,w,h) in zip('abcdefg',segments)
-            if name in patterns[int(digit)]})
+    boards = []
+    for digit,offset in zip(digits.replace(':',''),DIGIT_CENTERS):
+        glyph = [r for name,r in zip('abcdefg',segments) if name in patterns[int(digit)]]
+        if digit=='1':
+            # A timber foot and a short flag keep the narrow numeral visually balanced.
+            glyph = [(15,5,19,10),(30,0,11,48),(30,52,11,45),(3,99,65,11)]
+        left = min(x for x,y,w,h in glyph)
+        right = max(x+w for x,y,w,h in glyph)
+        top = min(y for x,y,w,h in glyph)
+        bottom = max(y+h for x,y,w,h in glyph)
+        ox = SIGN_CENTER_X+offset-(left+right+2)//2
+        oy = SIGN_CENTER_Y-(top+bottom+3)//2
+        boards.extend((ox+x,oy+y,w,h) for x,y,w,h in glyph)
+    return frozenset(boards)
 
 @lru_cache(maxsize=4)
 def engineer_jobs(before, after):
@@ -402,9 +415,9 @@ class Display:
             return round(start+(end-start)*ramp(fraction))
         self.farm_workshop(ramp(min(elapsed,duration-elapsed)*3) if working else 0)
         boards = clock_boards(digits)
-        for dot in (288,330):
-            self.box(ENGINEER_SLOTS[2],dot,10,10,(202,153,95))
-            self.box(ENGINEER_SLOTS[2]+3,dot+3,4,4,(97,82,64))
+        for dot in (SIGN_CENTER_Y-26,SIGN_CENTER_Y+16):
+            self.box(SIGN_CENTER_X-5,dot,10,10,(202,153,95))
+            self.box(SIGN_CENTER_X-2,dot+3,4,4,(97,82,64))
         if not working:
             for board in sorted(boards):
                 self.clock_board(*board)
