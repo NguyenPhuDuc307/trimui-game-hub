@@ -320,6 +320,47 @@ class Display:
         for x,y in ((761,444),(782,446),(808,442),(833,445)):
             self.box(x,y,13,3,(91,77,62))
 
+    def farm_worker(self, x, ground, pose, frame, face_right):
+        # 16-pixel sprite facing left. Hat, kerchief and apron share an outline.
+        palette = {'o':(63,42,45),'h':(148,91,51),'s':(209,153,76),
+                   'g':(246,202,115),'w':(255,224,165),'r':(171,79,55),
+                   't':(113,63,42),'p':(202,132,88),'f':(246,186,127),
+                   'k':(73,52,46),'b':(52,83,103),'d':(76,118,137),
+                   'l':(119,156,162),'c':(221,173,111)}
+        head = (
+            '      ooooo', '     osgwwso', '    osgsgsgso',
+            '    orrrrrrro', '  oohssssssshoo', ' oggggggggggggso',
+            '  ooofffftthooo', '    okfffpttto', '   offpfffttto',
+            '    opffffptto', '     opppftto', '     orrrro',
+        )
+        body = (
+            '    ordrrddo', '   orsdffldro', '   orrddddlro',
+            '    oblcbdbo', '    obddddbo', '    ohtcccho',
+            '    obdlddbo', '    obdbbdbo',
+        )
+        legs = (('    obdoodbo','    obo  obo','   otto  otto','   oooo  oooo'),
+                ('   obdo  obbo','  obbo    obo',' otto     oto',' oooo     ooo'),
+                ('     obbbo','    obodbo','    oto otto','    ooo oooo'))
+        arm = {'walk': ('  orro','  orso','   ofo','   opo'),
+               'hammer': ('orro','orffo',' offro') if frame else ('   offo','   oprro','    orro'),
+               'sweep': ('    orro','   orrso','  offpo','  oppo')}[pose]
+        scale = 3
+        def layer(rows, top):
+            for row,line in enumerate(rows, top):
+                col = 0
+                while col<len(line):
+                    mark = line[col]
+                    stop = col+1
+                    while stop<len(line) and line[stop]==mark:
+                        stop += 1
+                    if mark!=' ':
+                        offset = 16-stop if face_right else col
+                        self.box(x+(offset-8)*scale,ground+(row-24)*scale,
+                                 (stop-col)*scale,scale,palette[mark])
+                    col = stop
+        layer(head+body+legs[frame if pose=='walk' else 0],0)
+        layer(arm,12 if pose=='hammer' else 14)
+
     def draw_engineer(self, digits, old_digits, elapsed):
         y = 240
         working = bool(old_digits and old_digits != digits and elapsed < 12)
@@ -360,7 +401,6 @@ class Display:
         else:
             x = round(site+(home-site)*progress(9.65,2))
         walking = .35<elapsed<2.2 or 9.65<elapsed<11.65
-        foot = round(5*sin(elapsed*16)) if walking else 0
         # The toolbox is carried to the sign, set down, then picked up again.
         case_x = x+10 if walking or elapsed<.5 or elapsed>=9.65 else site+10
         case_y = 423 if walking else 432
@@ -386,20 +426,9 @@ class Display:
             self.box(x-23+sweep,y+201,18,4,(222,180,98))
             for bristle in range(4):
                 self.box(x-23+sweep+bristle*5,y+205,3,4,(185,141,75))
-        gold, blue, skin = (229,184,97), (78,117,139), (222,166,119)
-        self.box(x-8, y+149,16,15,skin)
-        self.box(x-10,y+144,19,9,gold)
-        self.box(x-10,y+149,19,3,(150,86,51))
-        self.box(x-17,y+152,30,4,gold)
-        self.box(x-7,y+158,3,3,(64,44,37))
-        self.box(x-8,y+164,18,28,blue)
-        self.box(x-15,y+159,10,12,(171,91,67))
-        self.box(x-5,y+166,3,7,(218,171,90))
-        self.box(x-17,y+157,6,6,skin)
-        self.box(x-7,y+191,7,12+foot,blue)
-        self.box(x+3,y+191,7,12-foot,blue)
-        self.box(x-10,y+202+foot,10,4,(145,96,66))
-        self.box(x,y+202-foot,10,4,(145,96,66))
+        pose = 'hammer' if 2.5<=elapsed<7.2 else 'sweep' if 7.2<=elapsed<9.65 else 'walk'
+        frame = (1+int(elapsed*6)%2 if walking else 0) if pose=='walk' else int(elapsed*7)%2
+        self.farm_worker(x,y+208,pose,frame,elapsed>=9.65)
 
     def draw_clock(self, now, style, old_digits='', elapsed=0):
         minute = time.strftime('%H:%M', now)
