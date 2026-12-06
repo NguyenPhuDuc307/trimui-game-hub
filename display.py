@@ -1,4 +1,7 @@
+from itertools import permutations
+from bisect import bisect_right
 from functools import lru_cache
+from collections import namedtuple
 import calendar
 import ctypes as c
 from pathlib import Path
@@ -56,59 +59,143 @@ DIM=(169,187,204)
 GRID_COLUMNS = 4
 GRID_ROWS = 3
 # Anchors on the 480x320 farm map, shown at double pixel size.
-SIGN_CENTER_X, SIGN_CENTER_Y = 456, 337
-COTTAGE_X, DOORSTEP_Y, YARD_Y = 810, 411, 466
+Workshop = namedtuple('Workshop', 'label asset sign_x sign_y home doorstep yard')
+WORKSHOPS = {
+    'engineer': Workshop('Xưởng gỗ mùa xuân', 'farm-layout-local.png', 456,337,810,411,466),
+    'lake': Workshop('Bến hồ mùa hạ', 'farm-summer-local.png', 624,332,186,380,462),
+    'orchard': Workshop('Vườn cây mùa thu', 'farm-fall-local.png', 398,306,798,416,436),
+    'snow': Workshop('Xưởng trong tuyết', 'farm-winter-local.png', 524,378,156,450,508),
+}
+DEFAULT_WORKSHOP = WORKSHOPS['engineer']
 DIGIT_CENTERS = (-153, -63, 63, 153)
 
+NAIL_STRIKES = (.710, .810)
+
+def nail_heads(x,y,w,h):
+    if w>h:
+        return ((x+3,y+4),(x+w-6,y+4))
+    return ((x+4,y+3),(x+4,y+h-6))
+
 @lru_cache(maxsize=8)
-def clock_boards(digits):
+def clock_boards(digits, scene=DEFAULT_WORKSHOP):
     patterns = ('abcdef','bc','abdeg','abcdg','bcfg','acdfg','acdefg','abc','abcdefg','abcdfg')
-    segments = ((9,0,48,11),(57,9,11,40),(57,60,11,40),
-                (9,99,48,11),(0,60,11,40),(0,9,11,40),(9,50,48,11))
+    segments = ((11,0,44,11),(57,7,11,44),(57,58,11,44),
+                (11,99,44,11),(0,58,11,44),(0,7,11,44),(11,50,44,11))
     boards = []
     for digit,offset in zip(digits.replace(':',''),DIGIT_CENTERS):
         glyph = [r for name,r in zip('abcdefg',segments) if name in patterns[int(digit)]]
-        if digit=='1':
-            # A timber foot and a short flag keep the narrow numeral visually balanced.
-            glyph = [(15,5,19,10),(30,0,11,48),(30,52,11,45),(3,99,65,11)]
-        left = min(x for x,y,w,h in glyph)
-        right = max(x+w for x,y,w,h in glyph)
-        top = min(y for x,y,w,h in glyph)
-        bottom = max(y+h for x,y,w,h in glyph)
-        ox = SIGN_CENTER_X+offset-(left+right+2)//2
-        oy = SIGN_CENTER_Y-(top+bottom+3)//2
+        # Every numeral shares the same seven mounting points on the sign.
+        ox = scene.sign_x + offset - 35
+        oy = scene.sign_y - 56
         boards.extend((ox+x,oy+y,w,h) for x,y,w,h in glyph)
     return frozenset(boards)
 
-@lru_cache(maxsize=4)
-def engineer_jobs(before, after):
-    old, new = clock_boards(before), clock_boards(after)
-    # Work on one ladder column at a time, from the cottage toward the left.
-    return sorted(old ^ new,key=lambda board: (-board[0], board in new, board[1]))
+def digit_station(board, scene=DEFAULT_WORKSHOP):
+    center = board[0] + board[2] / 2
+    return scene.sign_x + min(DIGIT_CENTERS, key=lambda offset: abs(scene.sign_x + offset - center))
 
 @lru_cache(maxsize=4)
-def cleanup_steps(before, after):
-    jobs = engineer_jobs(before, after)
+def repair_route(before,after,scene):
+    old,new = clock_boards(before,scene),clock_boards(after,scene)
+    removed,added = old-new,new-old
+    station = {b:digit_station(b,scene) for b in removed|added}
+    stations = sorted(set(station.values()))
+    best = None
+    for route in permutations(stations):
+        pairs,available = {},set()
+        jobs = []
+        for site in route:
+            local = sorted((b for b in removed if station[b]==site),key=lambda b:(b[1],b[0]))
+            available.update(local)
+            installs = sorted(b for b in added if station[b]==site)
+            for dest in installs:
+                fit = [b for b in available if sorted(b[2:])==sorted(dest[2:])]
+                if fit:
+                    source = min(fit,key=lambda b:(station[b]!=site,b[2:]!=dest[2:],
+                                 (b[0]-dest[0])**2+(b[1]-dest[1])**2,b))
+                    pairs[source] = dest
+                    available.remove(source)
+            for source in local:
+                jobs.append(source)
+                if pairs.get(source) in installs:
+                    jobs.append(pairs[source])
+                    installs.remove(pairs[source])
+            jobs.extend(installs)
+        distance = sum(abs(x-y) for x,y in zip((scene.home,)+route,route))
+        score = (-len(pairs),distance,route)
+        if best is None or score<best[0]:
+            best = score,jobs,pairs
+    return best[1],best[2]
+
+def transfers(before,after,scene):
+    return repair_route(before,after,scene)[1]
+
+def engineer_jobs(before,after,scene=DEFAULT_WORKSHOP):
+    return repair_route(before,after,scene)[0]
+
+@lru_cache(maxsize=4)
+def fresh_stock(before,after,scene):
+    old = clock_boards(before,scene)
+    recycled = set(transfers(before,after,scene).values())
+    return tuple(i for i,b in enumerate(engineer_jobs(before,after,scene))
+                 if b not in old and b not in recycled)
+
+@lru_cache(maxsize=4)
+def surplus_stock(before,after,scene):
+    jobs = engineer_jobs(before,after,scene)
+    old = clock_boards(before,scene)
+    pairs = transfers(before,after,scene)
+    return tuple(i for i,board in enumerate(jobs) if board in old and board not in pairs)
+
+@lru_cache(maxsize=4)
+def cleanup_steps(before, after, scene=DEFAULT_WORKSHOP):
+    jobs = engineer_jobs(before,after,scene)
     if not jobs:
         return ()
-    old = clock_boards(before)
-    ladder = jobs[-1][0]+21
-    current = ladder
-    steps = []
-    for land in sorted({board[0]+22 for board in jobs if board in old}):
-        stop = land+14
-        steps.append(('walk',current,stop,max(.32,abs(stop-current)/115)))
-        steps.append(('collect',stop,stop,1.25))
-        current = stop
-    if current!=ladder:
-        steps.append(('walk',current,ladder,max(.4,abs(current-ladder)/115)))
-    steps.append(('lift',ladder,ladder,.85))
-    steps.append(('return',ladder,COTTAGE_X,max(1.45,abs(COTTAGE_X-ladder)/145)))
-    return tuple(steps)
+    ladder = digit_station(jobs[-1],scene)
+    return (('lift',ladder,ladder,.85),
+            ('return',ladder,scene.home,max(1.45,abs(scene.home-ladder)/145)))
 
-def engineer_duration(before, after):
-    finish = 1.2 + sum(step[3] for step in cleanup_steps(before,after))
-    return min(56,finish + 3.6*len(engineer_jobs(before,after)))
+def work_rung(board,scene):
+    # Put the middle of the plank at shoulder height, with feet on a drawn rung.
+    bottom = scene.yard-8
+    feet = board[1]+board[3]/2+42
+    return bottom-12*max(0,min(13,round((bottom-feet)/12)))
+
+def step_height(start,end,progress):
+    # Briefly plant each foot before shifting weight onto the next rung.
+    travel = abs(end-start)*min(1,max(0,progress))/12
+    whole = int(travel)
+    fraction = min(1,(travel-whole)/.82)
+    eased = fraction*fraction*(3-2*fraction)
+    return round(start+(1 if end>=start else -1)*12*(whole+eased))
+
+@lru_cache(maxsize=4)
+def engineer_timeline(before, after, scene):
+    jobs = engineer_jobs(before,after,scene)
+    old = clock_boards(before,scene)
+    stations = [digit_station(board,scene) for board in jobs]
+    spans = []
+    for i,board in enumerate(jobs):
+        installing = board not in old
+        start = 0 if i==0 or stations[i-1]!=stations[i] else (.40 if installing else .50)
+        if i and stations[i]==stations[i-1]:
+            rungs = abs(work_rung(board,scene)-work_rung(jobs[i-1],scene))//12
+            start -= min(.36,rungs*.044)
+        end = 1 if i+1==len(jobs) or stations[i+1]!=stations[i] else (.86 if installing else .78)
+        spans.append((start,end))
+    overhead = 1.2 + sum(step[3] for step in cleanup_steps(before,after,scene))
+    units = sum(end-start for start,end in spans)
+    speed = min(3.6,(56-overhead)/units) if units else 3.6
+    ends, drops, elapsed = [], [], 0
+    for start,end in spans:
+        drops.append(elapsed+(.70-start)*speed)
+        elapsed += (end-start)*speed
+        ends.append(elapsed)
+    return ends, drops, spans, speed, overhead+elapsed
+
+def engineer_duration(before, after, scene=DEFAULT_WORKSHOP):
+    return engineer_timeline(before,after,scene)[-1]
 
 TABS=('Gần đây', 'Tất cả', 'Yêu thích', 'Hệ máy', 'Ứng dụng', 'Ports')
 blend_mode=bind(sdl,'SDL_SetRenderDrawBlendMode',I,P,I)
@@ -144,6 +231,7 @@ class Display:
         self.system_icons = {}
         self.menu_texture = create_texture(self.r, 0x16762004, 2, 1024, 768)
         self.menu_key = None
+        self.emote_atlas = None
         self.worker_atlas = None
         self.workshop = None
         self.stars, _, _ = self.make_texture(load(bytes(Path(__file__).with_name('stars.png'))))
@@ -151,6 +239,7 @@ class Display:
         self.scrim, _, _ = self.make_texture(load(bytes(Path(__file__).with_name('scrim.png'))))
 
     def close(self):
+        if self.emote_atlas:destroy(self.emote_atlas)
         if self.worker_atlas:destroy(self.worker_atlas)
         if self.workshop:destroy(self.workshop)
         if self.menu_texture:destroy(self.menu_texture)
@@ -301,22 +390,42 @@ class Display:
             for px in (x+edge, x+width-edge-1):
                 fill(self.r, c.byref(Rect(px,y+row,1,1)))
 
-    def farm_workshop(self, door):
-        if self.workshop is None:
-            asset = Path(__file__).with_name('farm-layout-local.png')
+    def farm_workshop(self, door, scene, elapsed=0):
+        if self.workshop is None or self.workshop_scene != scene:
+            if self.workshop:
+                destroy(self.workshop)
+            self.workshop_scene = scene
+            asset = Path(__file__).with_name(scene.asset)
             self.workshop = False
             if asset.is_file():
-                self.workshop, _, _ = self.make_texture(load(bytes(asset)))
+                self.workshop, _, self.workshop_height = self.make_texture(load(bytes(asset)))
                 if self.workshop:
                     texture_filter(self.workshop,0)
         if self.workshop:
-            copy(self.r,self.workshop,None,c.byref(Rect(32,66,960,640)))
-            width = round(21*door)
+            copy(self.r,self.workshop,c.byref(Rect(0,0,480,320)),c.byref(Rect(32,66,960,640)))
+            if self.workshop_height==352 and elapsed:
+                # Each patch includes its original ground so the resting pose is covered.
+                px,py,size,period = {
+                    'farm-layout-local.png': (315,214,16,3.1),
+                    'farm-summer-local.png': (155,243,16,4.3),
+                    'farm-fall-local.png': (304,212,16,3.7),
+                    'farm-winter-local.png': (304,234,32,4.8),
+                }[scene.asset]
+                beat = int((elapsed%period)*6)
+                if beat<5:
+                    frame = (1,2,3,2,1)[beat]
+                    copy(self.r,self.workshop,c.byref(Rect(frame*size,320,size,size)),
+                         c.byref(Rect(32+2*px,66+2*py,2*size,2*size)))
+            door_w, door_h = {
+                'farm-layout-local.png': (22,47), 'farm-summer-local.png': (23,36),
+                'farm-fall-local.png': (25,22), 'farm-winter-local.png': (18,36),
+            }[scene.asset]
+            width = round(door_w*door)
             if width:
-                self.box(COTTAGE_X+10-width,DOORSTEP_Y-65,width,54,(48,32,26))
+                self.box(scene.home+door_w//2-width,scene.doorstep-door_h-3,width,door_h,(48,32,26))
         else:
-            self.box(SIGN_CENTER_X-248,SIGN_CENTER_Y-88,496,176,(80,56,40))
-            self.box(SIGN_CENTER_X-232,SIGN_CENTER_Y-73,464,146,(50,62,52))
+            self.box(scene.sign_x-248,scene.sign_y-88,496,176,(80,56,40))
+            self.box(scene.sign_x-232,scene.sign_y-73,464,146,(50,62,52))
 
     def clock_board(self, x, y, w, h, nail_count=2):
         self.box(x+2,y+3,w,h,(54,34,25))
@@ -326,19 +435,63 @@ class Display:
         if w>h:
             self.box(x+10,y+5,16,1,(162,111,67))
             self.box(x+24,y+6,9,1,(162,111,67))
-            nails = ((x+3,y+4),(x+w-6,y+4))
         else:
             self.box(x+5,y+9,1,14,(162,111,67))
             self.box(x+6,y+22,1,8,(162,111,67))
-            nails = ((x+4,y+3),(x+4,y+h-6))
+        nails = nail_heads(x,y,w,h)
+        for nx,ny in nails[nail_count:]:
+            self.box(nx+1,ny-2,1,4,(93,89,83))
+            self.box(nx,ny-3,3,2,(220,216,198))
         for nx,ny in nails[:nail_count]:
             self.box(nx,ny,3,3,(84,70,55))
             self.box(nx,ny,2,1,(218,208,173))
 
+    def drive_nail(self, board, phase, x, ground):
+        def clamp(t):
+            return max(0,min(1,t))
+
+        first,second = nail_heads(*board)
+        slide = clamp((phase-.735)/.040)
+        slide = slide*slide*(3-2*slide)
+        nx = round(first[0]+1+(second[0]-first[0])*slide)
+        ny = round(first[1]+1+(second[1]-first[1])*slide)
+        sign = 1 if board[0]+board[2]/2>=x else -1
+        strike = NAIL_STRIKES[0 if phase<.750 else 1]
+        offset = phase-strike
+        # A measured backswing, quick downstroke, contact hold, then recoil.
+        if offset<-.018:
+            lift = .32+.68*clamp((offset+.060)/.042)
+        elif offset<0:
+            lift = 1-clamp((offset+.018)/.018)**1.5
+        else:
+            lift = .32*clamp((offset-.021)/.014)
+        angle = .20+1.60*lift
+        wrist_x = nx-sign*(13+round(4*lift))
+        wrist_y = ny+3-round(6*lift)
+        face_x = wrist_x+sign*round(13*cos(angle))
+        face_y = wrist_y-round(13*sin(angle))
+        elbow_x = round((x+wrist_x)/2)-sign*round(5+6*lift)
+        elbow_y = round((ground-40+wrist_y)/2)+6-round(6*lift)
+
+        def stroke(x1,y1,x2,y2,color,width):
+            set_color(self.r,*color,255)
+            for i in range(width):
+                draw_line(self.r,x1,y1+i,x2,y2+i)
+
+        stroke(x+sign*5,ground-42,elbow_x,elbow_y,(134,71,57),5)
+        stroke(elbow_x,elbow_y,wrist_x,wrist_y,(202,133,91),4)
+        stroke(wrist_x-sign*2,wrist_y+1,face_x,face_y,(190,131,78),3)
+        self.box(wrist_x-2,wrist_y,5,4,(239,181,126))
+        # The steel face rotates with the handle and meets the nail at lift zero.
+        heel_x = face_x-sign*round(5*sin(angle))
+        heel_y = face_y-round(5*cos(angle))
+        stroke(heel_x,heel_y,face_x,face_y,(154,161,165),3)
+        self.box(face_x-1,face_y,3,2,(213,216,208))
+
     def held_board(self, hand_x, hand_y, length, width, angle):
         # The hand grips the same spot in the grain throughout the rotation.
         along, across = cos(angle), sin(angle)
-        grip = length//3
+        grip = 7
         def point(u,v):
             u -= grip
             v -= width//2
@@ -350,7 +503,7 @@ class Display:
             stroke(0,length-1,v,(245,204,135) if v<2 else (207,155,91))
         stroke(length//4,2*length//3,width//2,(162,111,67))
 
-    def worker_sprite(self, x, feet, row, frame, crouch=0):
+    def worker_sprite(self, x, feet, row, frame, crouch=0, lean=0):
         # Optional local atlas: four 16x32 frames per pose (left, right, climb, work, clean).
         if self.worker_atlas is None:
             asset = Path(__file__).with_name('farm-worker-local.png')
@@ -362,12 +515,18 @@ class Display:
                     texture_filter(tex,0)
                 elif tex:
                     destroy(tex)
-        if self.worker_atlas:
+        if self.worker_atlas and lean:
+            # Shear from the hips upwards. Boots stay on the same rung.
+            for band in range(0,32,2):
+                shift = round(lean*min(1,max(0,(26-band)/12)))
+                copy(self.r,self.worker_atlas,c.byref(Rect(frame*16,row*32+band,16,2)),
+                     c.byref(Rect(x-24+shift,feet-93+band*3,48,6)))
+        elif self.worker_atlas:
             copy(self.r,self.worker_atlas,c.byref(Rect(frame*16,row*32,16,32)),
                  c.byref(Rect(x-24,feet-93+crouch,48,96-crouch)))
         return bool(self.worker_atlas)
 
-    def farm_worker(self, x, ground, pose, frame, face_right):
+    def farm_worker(self, x, ground, pose, frame, face_right, lean=0):
         # 16-pixel sprite facing left. Hat, kerchief and apron share an outline.
         palette = {'o':(63,42,45),'h':(148,91,51),'s':(209,153,76),
                    'g':(246,202,115),'w':(255,224,165),'r':(171,79,55),
@@ -390,7 +549,7 @@ class Display:
                 ('     obbbo','    obodbo','    oto otto','    ooo oooo'))
         arm = {'walk': ('  orro','  orso','   ofo','   opo'),
                'hammer': ('orro','orffo',' offro') if frame else ('   offo','   oprro','    orro'),
-               'sweep': ('    orro','   orrso','  offpo','  oppo')}[pose]
+               'pickup': ('    orro','   orrso','  offpo','  oppo')}[pose]
         scale = 3
         def layer(rows, top):
             for row,line in enumerate(rows, top):
@@ -402,17 +561,32 @@ class Display:
                         stop += 1
                     if mark!=' ':
                         offset = 16-stop if face_right else col
-                        self.box(x+(offset-8)*scale,ground+(row-24)*scale,
+                        shift = round(lean*min(1,max(0,(20-row)/9)))
+                        self.box(x+shift+(offset-8)*scale,ground+(row-24)*scale,
                                  (stop-col)*scale,scale,palette[mark])
                     col = stop
         layer(head+body+legs[frame if pose=='walk' else 0],0)
         layer(arm,12 if pose=='hammer' else 14)
 
-    def carpenter_ladder(self, x, base, angle):
+    def contact_shadow(self,x,y,radius,alpha):
+        # Pixel-stepped penumbra extends down and right like the building shadows.
+        blend_mode(self.r,1)
+        for dy,scale in enumerate((.52,.85,1,1,.76,.42)):
+            half = max(1,round(radius*scale))
+            set_color(self.r,27,22,30,round(alpha*scale))
+            fill(self.r,c.byref(Rect(x+3+dy-half,y+dy-2,2*half,1)))
+
+    def carpenter_ladder(self, x, base, angle, surface_y=None):
         # Rotate both rails and the rungs about the foot of the ladder.
         dx, dy = cos(angle), -sin(angle)
         def point(length, width):
             return round(x+length*dx-width*dy), round(base+length*dy+width*dx)
+        # Both rails cast a foot shadow, including while the ladder is parked.
+        for rail in (-8,8):
+            px,py = point(0,rail)
+            plane = py if surface_y is None else surface_y
+            height = max(0,plane-py)
+            self.contact_shadow(px+round(height*.21),plane,6,84 if height<6 else 42)
         for length in range(0,175,3):
             for width in (-8,8):
                 px,py = point(length,width)
@@ -422,158 +596,304 @@ class Display:
                 px,py = point(length,width)
                 self.box(px,py,4,3,(214,163,99))
 
-    def draw_engineer(self, digits, old_digits, elapsed):
+    def move_ladder(self,x,feet,base_x,base_y,park_angle,carry,surface_y):
+        # Lower the rail about its planted foot, then take its weight at the balance point.
+        pivot = min(1,carry/.56)
+        lift = max(0,(carry-.56)/.44)
+        pivot = pivot*pivot*(3-2*pivot)
+        lift = lift*lift*(3-2*lift)
+        travel_angle = pi-.14
+        angle = park_angle+(travel_angle-park_angle)*pivot
+        carried_x = x-86*cos(travel_angle)
+        carried_y = feet-46+86*sin(travel_angle)
+        bx = round(base_x+(carried_x-base_x)*lift)
+        by = round(base_y+(carried_y-base_y)*lift)
+        self.carpenter_ladder(bx,by,angle,surface_y)
+
+    def carpenter_chat(self, x, feet, scene, age, row, message):
+        if self.emote_atlas is None:
+            asset = Path(__file__).with_name('farm-emotes-local.png')
+            self.emote_atlas = False
+            if asset.is_file():
+                self.emote_atlas,_,_ = self.make_texture(load(bytes(asset)))
+                if self.emote_atlas:
+                    texture_filter(self.emote_atlas,0)
+        width = self.width(message,18)+16
+        left = max(8,min(1024-width-40,x-16))
+        top = max(68,feet-130)
+        if left<scene.sign_x+200 and left+width+32>scene.sign_x-200:
+            top = min(top,scene.sign_y-99)
+        top -= round(3*min(1,age*6))
+        self.pill(left+25,top,width,26,(44,35,32))
+        self.text(left+33,top+2,message,18,(255,239,206))
+        if self.emote_atlas:
+            frame = int(age*6)%4
+            copy(self.r,self.emote_atlas,c.byref(Rect(frame*16,row*16,16,16)),
+                 c.byref(Rect(left,top-3,32,32)))
+
+    def draw_engineer(self, digits, old_digits, elapsed, scene=DEFAULT_WORKSHOP):
         changed = [i for i in range(len(old_digits)) if old_digits[i]!=digits[i]][::-1]
-        duration = engineer_duration(old_digits,digits)
+        duration = engineer_duration(old_digits,digits,scene)
         working = bool(changed and elapsed < duration)
         def ramp(value):
             return max(0,min(1,value))
         def mix(start,end,fraction):
             return round(start+(end-start)*ramp(fraction))
-        self.farm_workshop(ramp(min(elapsed,duration-elapsed)*3) if working else 0)
-        boards = clock_boards(digits)
-        for dot in (SIGN_CENTER_Y-26,SIGN_CENTER_Y+16):
-            self.box(SIGN_CENTER_X-5,dot,10,10,(202,153,95))
-            self.box(SIGN_CENTER_X-2,dot+3,4,4,(97,82,64))
+        self.farm_workshop(ramp(min(elapsed,duration-elapsed)*3) if working else 0, scene, elapsed if working else 0)
+        boards = clock_boards(digits,scene)
+        for dot in (scene.sign_y-26,scene.sign_y+16):
+            self.box(scene.sign_x-5,dot,10,10,(202,153,95))
+            self.box(scene.sign_x-2,dot+3,4,4,(97,82,64))
         if not working:
+            self.carpenter_ladder(*(scene.home+14,scene.doorstep+3,pi*.46))
             for board in sorted(boards):
                 self.clock_board(*board)
             return
 
-        home, floor_y = COTTAGE_X,YARD_Y
-        jobs = engineer_jobs(old_digits,digits)
-        old = clock_boards(old_digits)
-        steps = cleanup_steps(old_digits,digits)
-        slot = (duration-1.2-sum(step[3] for step in steps))/len(jobs)
+        home, floor_y = scene.home,scene.yard
+        jobs = engineer_jobs(old_digits,digits,scene)
+        old = clock_boards(old_digits,scene)
+        pairs = transfers(old_digits,digits,scene)
+        steps = cleanup_steps(old_digits,digits,scene)
+        ends,drops,spans,speed,_ = engineer_timeline(old_digits,digits,scene)
         work_time = max(0,elapsed-.8)
-        index = min(len(jobs)-1,int(work_time/slot))
-        phase = (work_time-index*slot)/slot
+        index = min(len(jobs)-1,bisect_right(ends,work_time))
+        start_time = ends[index-1] if index else 0
+        phase = spans[index][0]+(work_time-start_time)/speed
         board = jobs[index]
         bx,by,_,_ = board
-        site = bx+21
+        site = digit_station(board,scene)
         prev = jobs[index-1] if index else None
         following = jobs[index+1] if index+1<len(jobs) else None
-        same_column = prev is not None and prev[0]==bx
-        stay_up = following is not None and following[0]==bx
-        previous_x = prev[0]+21 if prev else home
-        previous_y = prev[1]+43 if same_column else floor_y
-        x = mix(previous_x,site,phase/.24)
-        ground = mix(previous_y,by+43,(phase-(0 if same_column else .34))/(.52 if same_column else .18))
-        lift = 1 if same_column else ramp((phase-.24)/.10)
+        reused = board if board in pairs else next((src for src,dst in pairs.items() if dst==board),None)
+        destination = pairs.get(reused)
+        previous_x = digit_station(prev,scene) if prev else home
+        arrive = prev is None or previous_x != site
+        depart = following is None or digit_station(following,scene) != site
+        perch_y = work_rung(board,scene)
+        x = mix(previous_x,site,phase/.24) if arrive else site
+        climb_start = .34 if arrive else spans[index][0]
+        climb_end = .49 if arrive else (.40 if board not in old else .50)
+        from_y = floor_y if arrive else work_rung(prev,scene)
+        ground = perch_y
+        changing_rung = from_y!=perch_y and climb_start<=phase<climb_end
+        if from_y!=perch_y and phase<climb_end:
+            ground = step_height(from_y,perch_y,(phase-climb_start)/(climb_end-climb_start))
+        lift = ramp((phase-.24)/.10) if arrive else 1
         installing = board not in old
         release = .84 if installing else .76
-        if not stay_up:
-            ground = mix(ground,floor_y,(phase-release)/(.92-release))
-            lift *= 1-ramp((phase-.90)/.10)
+        if depart:
+            if phase>=release:
+                ground = floor_y if phase>=.94 else step_height(perch_y,floor_y,(phase-release)/(.94-release))
+                changing_rung = phase<.94
+            if following is not None:
+                lift *= 1-ramp((phase-.94)/.06)
         visible = set(old)
         visible.symmetric_difference_update(jobs[:index])
         if phase>=(.65 if installing else .70):
             visible.symmetric_difference_update((board,))
         for plank in sorted(visible):
-            nail_count = int(phase>=.715)+int(phase>=.815) if installing and plank==board else 2
+            nail_count = sum(phase>=strike for strike in NAIL_STRIKES) if installing and plank==board else 2
             self.clock_board(*plank,nail_count)
 
-        cleanup = work_time-slot*len(jobs)
+        cleanup = work_time-ends[-1]
         state, part = '', 0
-        collected = set()
-        facing_right = False
+        facing_right = (site>previous_x if arrive and phase<.24 else bx+board[2]/2>x)
         if cleanup>=0:
             remaining = cleanup
             for state,start,end,seconds in steps:
                 part = ramp(remaining/seconds)
-                if state=='collect' and part>=.6:
-                    collected.add(start-14)
                 x = mix(start,end,part)
                 facing_right = end>start
                 if remaining<seconds:
                     break
                 remaining -= seconds
-        sweeping = state=='collect'
         returning = state=='return'
-        for i,(ox,oy,w,h) in enumerate(jobs):
-            age = work_time-(i+.70)*slot
-            if age<0 or jobs[i] not in old:
-                continue
-            land = ox+22
-            if land in collected:
-                continue
-            fall = ramp(age/.56)
-            px = mix(ox,land,fall)
-            py = mix(oy,floor_y-8-i%3*4,fall*fall)-round(12*sin(pi*fall))
-            pw,ph = mix(w,31,fall),mix(h,5,fall)
-            self.box(px,py,pw,ph,(202,148,83))
-            self.box(px+1,py,max(1,pw-2),2,(240,193,120))
 
-        if elapsed<.35 or elapsed>duration-.35:
-            return
-        target = board if (.65 if installing else .52)<=phase<release else None
-        if cleanup>=0:
-            base = mix(floor_y-2,floor_y-24,part) if state=='lift' else floor_y-2
-            self.carpenter_ladder(x if returning else site,floor_y-24 if returning else base,pi)
-        else:
-            self.carpenter_ladder(x,mix(floor_y-24,floor_y-2,lift),pi-lift*pi*.5)
-        walking = state in ('walk','return') if cleanup>=0 else (phase<.52 or release<=phase<1)
-        pose = 'sweep' if sweeping else 'hammer' if target else 'walk'
-        frame = 1+int(elapsed*7)%2 if walking and pose=='walk' else int(elapsed*8)%2
         if index==0 and phase<.24:
-            ground = mix(DOORSTEP_Y,floor_y,phase/.24)
+            ground = mix(scene.doorstep,floor_y,phase/.24)
         if returning:
-            ground = mix(floor_y,DOORSTEP_Y,part)
-        climbing = walking and ground<floor_y-4 and lift>.95 and cleanup<0
-        row = 3 if target else 4 if sweeping else 2 if climbing else int(facing_right)
-        crouch = round(19*sin(pi*part)) if sweeping or state=='lift' else 0
-        sprite = self.worker_sprite(x,ground,row,int(elapsed*7)%4 if walking or target or sweeping else 0,crouch)
+            ground = mix(floor_y,scene.doorstep,part)
+
+        surface_y = floor_y
+        if elapsed<.8 or (index==0 and phase<.24) or returning:
+            surface_y = ground
+        if .35<=elapsed<=duration-.015:
+            height = max(0,surface_y-ground)
+            self.contact_shadow(x+round(height*.21),surface_y+2,14,round(104/(1+height/72)))
+
+        rest_x,rest_y,rest_angle = (scene.home+14,scene.doorstep+3,pi*.46)
+        if elapsed<.8 or returning:
+            # Pivot the ladder at the doorstep before leaving and after coming home.
+            carry = ramp((elapsed-.35)/.45) if elapsed<.8 else ramp((duration-elapsed)/.4)
+            self.move_ladder(x,ground,rest_x,rest_y,rest_angle,carry,surface_y)
+        elif cleanup>=0:
+            carry = part if state=='lift' else 0
+            self.move_ladder(site,floor_y,site,floor_y-2,pi/2,carry,floor_y)
+        else:
+            self.move_ladder(x,surface_y,x,surface_y-2,pi/2,1-lift,surface_y)
+
+        if elapsed<.35 or elapsed>duration-.015:
+            return
+        target = board if (.65 if installing else .52)<=phase<(release if installing else .70) else None
+        walking = returning if cleanup>=0 else ((arrive and phase<.24) or changing_rung)
+        pose = 'hammer' if target else 'walk'
+        frame = 1+int(elapsed*7)%2 if walking and pose=='walk' else int(elapsed*8)%2
+        climbing = changing_rung and cleanup<0
+        row = 3 if target and not installing else 2 if climbing else int(facing_right)
+        crouch = round(19*sin(pi*part)) if state=='lift' else 0
+        sprite_frame = int(elapsed*7)%4 if walking or (target and not installing) else 0
+        if climbing:
+            sprite_frame = ((floor_y-ground)//6)%4
+        lean = 0
+        if installing and .62<phase<release and cleanup<0:
+            first,second = nail_heads(*board)
+            slide = ramp((phase-.735)/.040)
+            reach = mix(first[0],second[0],slide*slide*(3-2*slide))-x
+            lean = round(max(-14,min(14,reach*.43))*
+                         ramp((phase-.62)/.035)*ramp((release-phase)/.022))
+            facing_right = reach>=0
+            row = int(facing_right)
+        shoulder_x = x+round(lean*.7)
+        sprite = self.worker_sprite(x,ground,row,sprite_frame,crouch,lean)
         if not sprite:
-            self.farm_worker(x,ground,pose,frame,facing_right)
-        if installing and phase<release:
+            self.farm_worker(x,ground,pose,frame,facing_right,lean)
+        # Each fresh plank has a fixed position in the bundle until Robin draws it.
+        draw_phase = .50 if arrive else .42
+        stock = fresh_stock(old_digits,digits,scene)
+        for slot in reversed(range(len(stock))):
+            job = stock[slot]
+            if job<index:
+                continue
+            stock_x = x-14+(slot%2)*3
+            stock_y = ground-26-slot*4
+            if job==index and phase>=draw_phase:
+                break
+            _,_,sw,sh = jobs[job]
+            self.held_board(stock_x,stock_y,max(sw,sh),min(sw,sh),-.22)
+
+        # Cross-digit transfers stay on the belt while other slots are repaired.
+        for slot,(src,dst) in enumerate(pairs.items()):
+            if jobs.index(src)<index<jobs.index(dst):
+                _,_,w,h = src
+                self.held_board(x+9,ground-28-3*slot,max(w,h),min(w,h),-.22)
+
+        moving = (board==reused and phase>=.70) or (board==destination and phase<release)
+        if moving:
+            source_index = jobs.index(reused)
+            dest_index = jobs.index(destination)
+            seat_time = ends[dest_index-1]+(.65-spans[dest_index][0])*speed
+            t = ramp((work_time-drops[source_index])/(seat_time-drops[source_index]))
+            smooth = t*t*(3-2*t)
+            sx,sy,w,h = reused
+            dx,dy,dw,dh = destination
+            length,width = max(w,h),min(w,h)
+            source_angle = pi/2 if h>w else 0
+            dest_angle = pi/2 if dh>dw else 0
+            # Follow the same point on the timber through the quarter turn.
+            sx += w-1-width//2 if h>w else 7
+            sy += 7 if h>w else width//2
+            dx += dw-1-width//2 if dh>dw else 7
+            dy += 7 if dh>dw else width//2
+            arc = sin(pi*t)
+            hand_x = mix(sx,dx,smooth)
+            hand_y = mix(sy,dy,smooth)-round(8*arc)
+            if digit_station(reused,scene)!=digit_station(destination,scene):
+                # Carry against the chest while descending, walking and climbing again.
+                slot = tuple(pairs).index(reused)
+                carry_x,carry_y = x+9,ground-28-3*slot
+                belt_angle = -.22
+                if board==reused:
+                    carry = ramp((phase-.70)/.06)
+                    hand_x = mix(sx,carry_x,carry)
+                    hand_y = mix(sy,carry_y,carry)
+                    angle = source_angle*(1-carry)+belt_angle*carry
+                else:
+                    place = ramp((phase-.49)/.16)
+                    hand_x = mix(carry_x,dx,place)
+                    hand_y = mix(carry_y,dy,place)
+                    angle = belt_angle*(1-place)+dest_angle*place
+            else:
+                angle = source_angle+(dest_angle-source_angle)*smooth
+                if source_angle==dest_angle:
+                    angle -= .18*arc
+            if work_time<seat_time:
+                self.held_board(hand_x,hand_y,length,width,angle)
+
+        elif installing and draw_phase<=phase<release:
             w,h = board[2:]
             vertical = h>w
             length,width = max(w,h),min(w,h)
             # Lift the slat against the chest, turn it, then press it onto the sign.
-            t = ramp((phase-.42)/.23)
-            smooth = t*t*(3-2*t)
-            angle = (-.22)*(1-smooth)+(pi/2 if vertical else 0)*smooth
-            seat_x = bx+(w-1-width//2 if vertical else length//3)
-            seat_y = by+(length//3 if vertical else width//2)
-            hand_x = mix(x-13,seat_x,smooth)
-            hand_y = mix(ground-29,seat_y,smooth)-round(7*sin(pi*t))
+            t = ramp((phase-draw_phase)/(.65-draw_phase))
+            final_angle = pi/2 if vertical else 0
+            tilted = final_angle-.22
+            approach = ramp(t/.70)
+            approach *= approach*(3-2*approach)
+            settle = ramp((t-.70)/.30)
+            angle = -.22+(tilted+.22)*approach+.22*settle
+            seat_x = bx+(w-1-width//2 if vertical else 7)
+            seat_y = by+(7 if vertical else width//2)
+            hand_x = mix(stock_x,seat_x,approach)
+            hand_y = mix(stock_y,seat_y,approach)-round(7*sin(pi*approach))
             if phase<.65:
                 self.held_board(hand_x,hand_y,length,width,angle)
-            self.box(hand_x-3,hand_y+1,7,4,(197,126,83))
-            self.box(hand_x-3,hand_y,5,3,(243,183,123))
-        if target:
-            bx,by,w,h = target
-            if installing:
-                second = phase>=.745
-                nail_x = bx+(w-5 if second and w>h else 4)
-                nail_y = by+(h-5 if second and h>w else 4)
-                strike = .815 if second else .715
-                swing = round(13*min(1,abs(phase-strike)/.047))
-                hx,hy = nail_x,nail_y-swing
-            else:
-                hx,hy = bx+4,by+4-round(6*abs(sin(elapsed*21)))
+        if moving or (installing and draw_phase<=phase<release):
+            # The support hand stays on the near end through the second nail.
+            shoulder = shoulder_x+(7 if hand_x>x else -7)
+            elbow = (shoulder+hand_x)//2
+            elbow_y = (ground-39+hand_y)//2+6
+            set_color(self.r,142,77,54,255)
+            for dy in range(4):
+                draw_line(self.r,shoulder,ground-39+dy,elbow,elbow_y+dy)
+                draw_line(self.r,elbow,elbow_y+dy,hand_x,hand_y+dy)
+            self.box(hand_x-3,hand_y,6,4,(243,183,123))
+        if target and installing:
+            self.drive_nail(board,phase,shoulder_x,ground)
+        elif target:
+            hx,hy = bx+4,by+4-round(6*abs(sin(elapsed*21)))
             set_color(self.r,171,109,73,255)
             draw_line(self.r,x-10,ground-35,hx+5,hy+10)
             self.box(hx+3,hy+1,3,11,(210,155,87))
             self.box(hx-3,hy-2,12,5,(173,177,164))
-        if sweeping and part<.45:
-            tip = x-27+round(9*sin(phase*15))
-            for j in range(10):
-                self.box(mix(x-13,tip,j/9),ground-31+j*3,3,5,(175,127,71))
-            self.box(tip-5,ground-2,15,5,(214,164,82))
-        # Fresh timber on the outward walk, salvaged timber on the way back.
-        if (cleanup<0 and not installing and pose=='walk' and ground>=floor_y-2) or collected:
-            pile = min(3,len(collected)) if cleanup>=0 else 3
-            carry_y = ground-30+crouch
-            for j in range(pile):
-                self.box(x-22+j*2,carry_y-j*5,42,5,(208-j*12,154-j*9,89))
-            self.box(x+2,carry_y-(pile-1)*5,4,pile*5,(107,76,56))
+        # A surplus slat goes directly onto the bundle and stays there through the return.
+        for slot,kept in enumerate(surplus_stock(old_digits,digits,scene)):
+            if work_time<drops[kept]:
+                break
+            ox,oy,w,h = jobs[kept]
+            length,width = max(w,h),min(w,h)
+            vertical = h>w
+            # Guide the grip from the mounting point to the belt before descending.
+            t = ramp((work_time-drops[kept])/(.07*speed))
+            ease = t*t*(3-2*t)
+            grip_x = mix(ox+(w-1-width//2 if vertical else 7),x-22+(slot%2)*3,ease)
+            grip_y = mix(oy+(7 if vertical else width//2),ground-29-slot*4+crouch,ease)
+            angle = (pi/2 if vertical else 0)*(1-ease)-.25*ease
+            self.held_board(grip_x,grip_y,length,width,angle)
+            if t<1:
+                self.box(grip_x-3,grip_y,6,4,(243,183,123))
+            else:
+                self.box(grip_x-2,grip_y-width//2,4,width,(111,74,50))
+        if pairs:
+            first_fit = min(jobs.index(b) for b in pairs.values())
+            fitted_at = ends[first_fit-1]+(.65-spans[first_fit][0])*speed
+            age = work_time-fitted_at
+            if 0<=age<1.15:
+                self.carpenter_chat(x,ground,scene,age,8,'Vừa khít!')
+
+    def draw_clock_preview(self,before,after,elapsed,scene,paused=False):
+        self.box(0,0,1024,768,(0,0,0))
+        self.draw_engineer(after,before,elapsed,scene)
+        self.text(46,24,f'{scene.label}   {before} sang {after}',24,INK)
+        toggle = 'Tiếp tục' if paused else 'Tạm dừng'
+        self.text(46,711,f'Trái/phải  Đổi lượt     SELECT  {toggle}     A  Xem lại     B  Quay lại',21,DIM)
+        present(self.r)
 
     def draw_clock(self, now, style, old_digits='', elapsed=0):
         minute = time.strftime('%H:%M', now)
         self.box(0, 0, 1024, 768, (0,0,0))
-        if style == 'engineer':
-            self.draw_engineer(minute, old_digits, elapsed)
+        if style in WORKSHOPS:
+            self.draw_engineer(minute, old_digits, elapsed, WORKSHOPS[style])
         elif style == 'calendar':
             mint = (139,215,192)
             first, count = calendar.monthrange(now.tm_year, now.tm_mon)
@@ -613,7 +933,7 @@ class Display:
                 ('A', 'Chơi game, mở ứng dụng hoặc xác nhận.'),
                 ('X', 'Thêm hoặc bỏ sao khi đang xem game ở dải ảnh bìa.'),
                 ('Y', 'Bật hoặc tắt đồng hồ AOD.'),
-                ('B', 'Đóng lưới hoặc quay lại màn hình trước.'),
+                ('B', 'Đóng menu. Ở màn chính, về Gần đây.'),
                 ('Giữ START', 'Giữ 1,5 giây để thoát Game Hub.'),
             )
             self.text(62,126,'Trong cài đặt, dùng lên/xuống để chọn mục, trái/phải để chỉnh.',24,INK)
@@ -631,7 +951,10 @@ class Display:
                     self.box(60,y,4,84,ACCENT)
                 self.text(85,y+25,label,27,INK)
                 self.text(929-self.width(value,25),y+26,value,25,ACCENT if active else DIM)
-        self.text(62,701,'B   Quay lại',22,DIM)
+        footer = 'B   Quay lại'
+        if not guide and rows[selected][0]=='Xem thử đổi phút':
+            footer = 'Trái/phải   Chọn lượt      A   Xem thử      B   Quay lại'
+        self.text(62,701,footer,22,DIM)
         present(self.r)
 
     def update_status(self):

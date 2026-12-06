@@ -16,7 +16,7 @@ Game Hub là trình khởi chạy trò chơi và ứng dụng dành cho TrimUI B
 
 ## Cài đặt
 
-1. Tải gói [GameHub-1.1.0-StockOS.zip](https://github.com/NguyenPhuDuc307/trimui-game-hub/releases/download/v1.1.0/GameHub-1.1.0-StockOS.zip) và giải nén trên máy tính.
+1. Tải gói [GameHub-1.2.0-StockOS.zip](https://github.com/NguyenPhuDuc307/trimui-game-hub/releases/download/v1.2.0/GameHub-1.2.0-StockOS.zip) và giải nén trên máy tính.
 2. Tắt TrimUI, tháo thẻ SD và kết nối thẻ với máy tính.
 3. Trong thư mục vừa giải nén, mở `Apps` rồi chép thư mục `GameHub` vào thư mục `Apps` ở gốc thẻ. Đường dẫn sau khi chép phải là `Apps/GameHub/config.json`.
 4. Ngắt kết nối thẻ an toàn, lắp lại thẻ và khởi động TrimUI. Chọn **Apps → Game Hub**. Để kiểm tra thư viện, mở tab **Tất cả**, chọn một trò chơi và nhấn **A**.
@@ -38,12 +38,18 @@ Sau khi xác nhận Game Hub mở được từ menu **Apps**, chép `Optional/g
 | ↑ rồi ← / → | Chọn tab. Nhấn ↓ hoặc A để duyệt nội dung. Trong lưới ứng dụng, nhấn ↑ từ hàng đầu. |
 | SELECT | Mở hoặc đóng lưới lựa chọn của tab hiện tại. Tab **Ứng dụng** luôn dùng bố cục lưới. |
 | A | Mở mục đang chọn |
-| B | Quay lại từ menu hoặc thoát chế độ đồng hồ |
+| B | Đóng menu hoặc đồng hồ. Ở màn chính, về **Gần đây**. |
 | X | Thêm hoặc bỏ trò chơi đang chọn khỏi danh sách yêu thích trên màn hình chính |
 | Y | Bật hoặc tắt chế độ đồng hồ (AOD) |
 | Giữ START 1,5 giây | Thoát Game Hub về StockOS |
 
-Trong **Ứng dụng → Cài đặt Game Hub**, bạn có thể chỉnh thời gian chuyển slide, chọn mặt đồng hồ hoặc mở **Hướng dẫn** để tra cứu phím. Ở mặt **Kỹ sư đồng hồ**, mỗi phút người thợ mang gỗ và thang từ nhà ra, dựng thang, leo lên tháo thanh cũ, thả xuống đất và đóng thanh mới. Người thợ leo xuống, gom gỗ, thu thang rồi về nhà. Khi AOD hoạt động, Game Hub giữ máy thức, hạ độ sáng màn hình xuống mức thấp nhất và tắt LED trang trí. Khi thoát AOD, ứng dụng khôi phục độ sáng và trạng thái LED trước đó.
+Trong **Ứng dụng → Cài đặt Game Hub**, chọn **Mặt đồng hồ AOD** để đổi mặt đồng hồ. Ở mặt **Xưởng gỗ mùa xuân**, người thợ mang gỗ và thang ra sửa từng chữ số mỗi khi đổi phút. Các thanh cùng kích thước có thể xoay 90° để dùng lại. Gỗ dư được mang về nhà.
+
+Chọn **Xem thử đổi phút**, dùng trái/phải để chọn một trong ba lượt đổi giờ rồi nhấn **A**. Trong lúc xem, **SELECT** tạm dừng hoặc tiếp tục, **A** phát lại và **B** quay về Cài đặt.
+
+Gói phát hành dùng đồ họa mặc định. Các cảnh mùa hạ, thu và đông xuất hiện khi có ảnh cảnh tương ứng trong thư mục ứng dụng. Nếu cập nhật máy đã có bộ cảnh riêng, giữ lại các tệp `farm-*-local.png` khi hợp nhất thư mục.
+
+Khi AOD hoạt động, Game Hub giữ máy thức, hạ độ sáng màn hình xuống mức thấp nhất và tắt LED trang trí. Khi thoát AOD, ứng dụng khôi phục độ sáng và trạng thái LED trước đó.
 
 ## Khắc phục sự cố
 

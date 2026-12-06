@@ -7,7 +7,7 @@ import struct
 import subprocess
 import time
 from pathlib import Path
-from display import Display, GRID_COLUMNS, TABS, sdl, engineer_duration
+from display import Display, GRID_COLUMNS, TABS, WORKSHOPS, sdl, engineer_duration
 from library import APP, read_json, Library, installed_apps, open_stock_settings
 
 EVENT=struct.Struct('@llHHi')
@@ -91,7 +91,9 @@ def grid_move(index, count, direction):
 OPTIONS = (
     ('slideshow', 'Tự chuyển slide', ((True,'Bật'),(False,'Tắt'))),
     ('interval', 'Thời gian mỗi slide', ((5,'5 giây'),(8,'8 giây'),(12,'12 giây'))),
-    ('clock', 'Mặt đồng hồ AOD', (('calendar','Lịch tháng'),('digital','Tối giản'),('engineer','Kỹ sư đồng hồ'))),
+    ('clock', 'Mặt đồng hồ AOD', (('calendar','Lịch tháng'),('digital','Tối giản')) +
+     tuple((key, scene.label) for key, scene in WORKSHOPS.items()
+           if key=='engineer' or (APP/scene.asset).is_file())),
 )
 
 def load_preferences():
@@ -104,11 +106,49 @@ def load_preferences():
         prefs[key] = next((v for v,_ in choices if type(v) is type(value) and v==value), choices[0][0])
     return prefs
 
+CLOCK_PREVIEWS = (('18:22','18:23'), ('18:28','18:29'), ('23:59','00:00'))
+
+def preview_clock(screen, controls, fd, style, index):
+    scene = WORKSHOPS.get(style,WORKSHOPS['engineer'])
+    fps = 15
+    start_frame = 0
+    started = time.monotonic()
+    paused = False
+    frame = 0
+    last_view = None
+    while True:
+        before,after = CLOCK_PREVIEWS[index]
+        duration = engineer_duration(before,after,scene)
+        if not paused:
+            frame = start_frame+int((time.monotonic()-started)*fps)
+        view = (index,frame,paused)
+        if view!=last_view:
+            screen.draw_clock_preview(before,after,frame/fps,scene,paused)
+            last_view = view
+        action = controls.next(fd,.25 if paused else 1/fps)
+        if action in ('back','aod','exit'):
+            return action,index
+        if action in ('left','right','play'):
+            if action!='play':
+                index = (index+(1 if action=='right' else -1))%len(CLOCK_PREVIEWS)
+            started = time.monotonic()
+            paused = False
+            start_frame = frame = 0
+        elif action=='menu':
+            paused = not paused
+            if not paused:
+                start_frame = frame
+                started = time.monotonic()
+        elif not paused and frame/fps>=duration+1:
+            return 'back',index
+
 def edit_preferences(screen, controls, fd, prefs, lib):
     selected = 0
     guide = False
+    preview_index = 0
     while True:
         rows = [(label,dict(choices)[prefs[key]]) for key,label,choices in OPTIONS]
+        rows.append(('Xem thử đổi phút',' sang '.join(CLOCK_PREVIEWS[preview_index])))
         rows.append(('Hướng dẫn','Mở'))
         screen.draw_preferences(rows,selected,guide)
         action = controls.next(fd, 0.25)
@@ -132,6 +172,13 @@ def edit_preferences(screen, controls, fd, prefs, lib):
         elif action in ('up','down'):
             selected = (selected+(1 if action=='down' else -1))%len(rows)
         elif selected==len(OPTIONS):
+            if action in ('left','right'):
+                preview_index = (preview_index+(1 if action=='right' else -1))%len(CLOCK_PREVIEWS)
+            elif action=='play':
+                result,preview_index = preview_clock(screen,controls,fd,prefs['clock'],preview_index)
+                if result=='exit':
+                    return result
+        elif selected==len(OPTIONS)+1:
             guide = action=='play'
         elif action in ('left','right','play'):
             key,_,choices = OPTIONS[selected]
@@ -192,14 +239,14 @@ def show_aod(screen, controls, fd, style):
                 tick = time.monotonic()
                 changed = minute != last_minute
                 if changed:
-                    animation_start = tick if style=='engineer' and last_minute else None
+                    animation_start = tick if style in WORKSHOPS and last_minute else None
                     old_digits = time.strftime('%H:%M', previous_time) if animation_start is not None else ''
                     previous_time = now
                     last_minute = minute
                 animating = animation_start is not None
                 if screen.update_status() or changed or animating:
                     elapsed = tick-animation_start if animating else 0
-                    if animating and elapsed >= engineer_duration(old_digits, time.strftime('%H:%M', now)):
+                    if animating and elapsed >= engineer_duration(old_digits, time.strftime('%H:%M', now), WORKSHOPS[style]):
                         animation_start = None
                         animating = False
                     screen.draw_clock(now, style, old_digits if animating else '', elapsed)
@@ -303,7 +350,10 @@ def main():
                             picker = None
                         dirty = True
                         continue
-                    if act in ('prev','next') and system_menu and systems:
+                    if act=='back':
+                        page = TABS.index('Gần đây')
+                        tabs_focused = False
+                    elif act in ('prev','next') and system_menu and systems:
                         system_index = (system_index + (1 if act=='next' else -1)) % len(systems)
                         tabs_focused = False
                     elif act=='menu':
@@ -314,7 +364,7 @@ def main():
                     elif tabs_focused:
                         if act in ('left','right'):
                             page = (page + (1 if act=='right' else -1)) % len(TABS)
-                        elif act in ('down','play','back'):
+                        elif act in ('down','play'):
                             tabs_focused = False
                     elif act=='up' and (tab!='Ứng dụng' or i<GRID_COLUMNS):
                         tabs_focused = True

@@ -5,7 +5,7 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parent
 DIST = ROOT / "dist"
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 APP_FILES = (
     "config.json", "launch.sh", "hub.py", "library.py", "display.py",
     "icon.png", "cpu-performance.png", "stars.png", "status-icons.png",
