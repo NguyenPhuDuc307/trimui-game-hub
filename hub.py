@@ -91,7 +91,7 @@ def grid_move(index, count, direction):
 OPTIONS = (
     ('slideshow', 'Tự chuyển slide', ((True,'Bật'),(False,'Tắt'))),
     ('interval', 'Thời gian mỗi slide', ((5,'5 giây'),(8,'8 giây'),(12,'12 giây'))),
-    ('clock', 'Mặt đồng hồ AOD', (('calendar','Lịch tháng'),('digital','Tối giản'))),
+    ('clock', 'Mặt đồng hồ AOD', (('calendar','Lịch tháng'),('digital','Tối giản'),('engineer','Kỹ sư đồng hồ'))),
 )
 
 def load_preferences():
@@ -184,13 +184,26 @@ def show_aod(screen, controls, fd, style):
         with ExitStack() as restore:
             dim_aod_lights(restore)
             last_minute = None
+            previous_time = None
+            animation_start = None
             while True:
                 now = time.localtime()
                 minute = now[:5]
-                if screen.update_status() or minute != last_minute:
-                    screen.draw_clock(now, style)
+                tick = time.monotonic()
+                changed = minute != last_minute
+                if changed:
+                    animation_start = tick if style=='engineer' and last_minute else None
+                    old_digits = time.strftime('%H:%M', previous_time) if animation_start is not None else ''
+                    previous_time = now
                     last_minute = minute
-                action = controls.next(fd, 0.25)
+                animating = animation_start is not None
+                if screen.update_status() or changed or animating:
+                    elapsed = tick-animation_start if animating else 0
+                    if animating and elapsed >= 4:
+                        animation_start = None
+                        animating = False
+                    screen.draw_clock(now, style, old_digits if animating else '', elapsed)
+                action = controls.next(fd, 1/15 if animating else 0.25)
                 if action in ('aod','back','exit'):
                     return action
     finally:

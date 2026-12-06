@@ -1,7 +1,7 @@
 import calendar
 import ctypes as c
 from pathlib import Path
-from math import floor, sqrt
+from math import floor, sqrt, sin
 import time
 from library import NAMES
 
@@ -28,6 +28,7 @@ quit_sdl=bind(sdl,'SDL_Quit',None)
 window=bind(sdl,'SDL_CreateWindow',P,S,I,I,I,I,c.c_uint32)
 renderer=bind(sdl,'SDL_CreateRenderer',P,P,I,c.c_uint32)
 set_color=bind(sdl,'SDL_SetRenderDrawColor',I,P,B,B,B,B)
+clip=bind(sdl,'SDL_RenderSetClipRect',I,P,c.POINTER(Rect))
 fill=bind(sdl,'SDL_RenderFillRect',I,P,c.POINTER(Rect))
 present=bind(sdl,'SDL_RenderPresent',None,P)
 copy=bind(sdl,'SDL_RenderCopy',I,P,P,c.POINTER(Rect),c.POINTER(Rect))
@@ -238,10 +239,57 @@ class Display:
             for px in (x+edge, x+width-edge-1):
                 fill(self.r, c.byref(Rect(px,y+row,1,1)))
 
-    def draw_clock(self, now, style):
+    def draw_engineer(self, digits, old_digits, elapsed):
+        size, y = 124, 240
+        ink = (197, 211, 206)
+        left = (1024-self.width(digits,size))//2
+        self.text(left, y, old_digits or digits, size, ink)
+        if not old_digits or old_digits == digits:
+            return
+
+        # The roller travels from the right edge to the first changed digit.
+        first = next(i for i,(a,b) in enumerate(zip(old_digits,digits)) if a!=b)
+        start = left+self.width(digits,size)+8
+        end = left+self.width(digits[:first],size)-3
+        travel = min(1, max(0, (elapsed-1)/1.7))
+        roller = round(start+(end-start)*travel)
+        if travel:
+            area = Rect(roller, y, 1024-roller, 180)
+            clip(self.r, c.byref(area))
+            try:
+                self.box(roller,y,1024-roller,180,(0,0,0))
+                self.text(left,y,digits,size,ink)
+            finally:
+                clip(self.r,None)
+
+        if elapsed < 1:
+            roller += round((1040-start)*(1-elapsed)**2)
+        elif elapsed > 2.7:
+            roller += round((1040-end)*min(1,(elapsed-2.7)/1.3)**2)
+        # Pixel-art painter in blue overalls, pushing a long-handled roller.
+        foot = round(5*sin(elapsed*16))
+        x = roller+26
+        gold, blue, skin = (224,166,71), (81,135,159), (195,157,128)
+        self.box(roller-3,y+28,6,98,(176,187,181))
+        self.box(roller,y+125,14,3,ink)
+        self.box(roller+11,y+125,3,36,ink)
+        self.box(x-8, y+149,16,15,skin)
+        self.box(x-10,y+144,19,9,gold)
+        self.box(x-14,y+151,23,4,gold)
+        self.box(x-8,y+164,18,28,blue)
+        self.box(x-15,y+159,10,12,blue)
+        self.box(x-17,y+157,6,6,skin)
+        self.box(x-7,y+191,7,12+foot,blue)
+        self.box(x+3,y+191,7,12-foot,blue)
+        self.box(x-10,y+202+foot,10,4,ink)
+        self.box(x,y+202-foot,10,4,ink)
+
+    def draw_clock(self, now, style, old_digits='', elapsed=0):
         minute = time.strftime('%H:%M', now)
         self.box(0, 0, 1024, 768, (0,0,0))
-        if style == 'calendar':
+        if style == 'engineer':
+            self.draw_engineer(minute, old_digits, elapsed)
+        elif style == 'calendar':
             mint = (139,215,192)
             first, count = calendar.monthrange(now.tm_year, now.tm_mon)
             self.text(72, 189, f'Tháng {now.tm_mon}', 37, INK)
