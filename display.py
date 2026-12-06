@@ -269,25 +269,30 @@ class Display:
         self.box(275,363,12,12,(115,68,39))
         self.box(277,365,4,4,(156,94,48))
 
-    def paint_clock_digits(self, digits, y, ink):
-        # Original five-pixel-wide numerals, like lettering on a farm sign.
-        glyphs = ('0e11131519110e','040c040404040e','0e11010204081f',
-                  '1e01010e01011e','02060a121f0202','1f10101e01011e',
-                  '0608101e11110e','1f010204080808','0e11110e11110e',
-                  '0e11110f01020c')
-        tiles = []
-        for char,x in zip(digits, ENGINEER_SLOTS):
-            if char == ':':
-                tiles.extend((Rect(x,y+27,9,9),Rect(x,y+71,9,9)))
-                continue
-            for row,mask in enumerate(bytes.fromhex(glyphs[int(char)])):
-                for col in range(5):
-                    if mask & (16>>col):
-                        tiles.append(Rect(x+col*13,y+row*15,13,15))
-        for offset,color in ((4,(56,35,30)),(0,ink)):
-            rects = (Rect*len(tiles))(*(Rect(r.x+offset,r.y+offset,r.w,r.h) for r in tiles))
-            set_color(self.r,*color,255)
-            fill_rects(self.r,rects,len(rects))
+    def clock_boards(self, digits):
+        patterns = ('abcdef','bc','abdeg','abcdg','bcfg','acdfg','acdefg','abc','abcdefg','abcdfg')
+        segments = ((9,0,48,11),(57,9,11,40),(57,60,11,40),
+                    (9,99,48,11),(0,60,11,40),(0,9,11,40),(9,50,48,11))
+        return {(slot+x,256+y,w,h) for digit,slot in zip(digits,ENGINEER_SLOTS)
+                if digit != ':' for name,(x,y,w,h) in zip('abcdefg',segments)
+                if name in patterns[int(digit)]}
+
+    def clock_board(self, x, y, w, h):
+        self.box(x+2,y+3,w,h,(54,34,25))
+        self.box(x,y,w,h,(207,155,91))
+        self.box(x+1,y,w-2,2,(245,204,135))
+        self.box(x,y+2,2,h-4,(232,184,111))
+        if w>h:
+            self.box(x+10,y+5,16,1,(162,111,67))
+            self.box(x+24,y+6,9,1,(162,111,67))
+            nails = ((x+3,y+4),(x+w-6,y+4))
+        else:
+            self.box(x+5,y+9,1,14,(162,111,67))
+            self.box(x+6,y+22,1,8,(162,111,67))
+            nails = ((x+4,y+3),(x+4,y+h-6))
+        for nx,ny in nails:
+            self.box(nx,ny,3,3,(84,70,55))
+            self.box(nx,ny,2,1,(218,208,173))
 
     def farm_cottage(self, door):
         wood, trim = (125,79,49), (72,47,36)
@@ -317,43 +322,41 @@ class Display:
 
     def draw_engineer(self, digits, old_digits, elapsed):
         y = 240
-        ink = (249, 222, 164)
         working = bool(old_digits and old_digits != digits and elapsed < 12)
         door = max(0,min(1,elapsed*3,(12-elapsed)*3)) if working else 0
         self.farm_cottage(door)
         self.farm_sign()
-        self.paint_clock_digits(old_digits if working else digits,y+16,ink)
-        if not working or elapsed < 0.35 or elapsed > 11.65:
-            return
-
-        first = next(i for i,(a,b) in enumerate(zip(old_digits,digits)) if a!=b)
-        left, right = ENGINEER_SLOTS[first]-4, ENGINEER_SLOTS[-1]+71
+        boards = self.clock_boards(digits)
         def progress(start, duration):
             return min(1,max(0,(elapsed-start)/duration))
-        wipe = progress(2.5,2.1)
-        paint = progress(4.9,2.2)
-        wiped = round(right+(left-right)*wipe)
-        painted = round(left+(right-left)*paint)
-        if wipe:
-            clip(self.r,c.byref(Rect(wiped,y,right-wiped+1,146)))
-            try:
-                self.farm_sign()
-            finally:
-                clip(self.r,None)
-        if paint:
-            clip(self.r,c.byref(Rect(left,y,painted-left+1,146)))
-            try:
-                self.paint_clock_digits(digits,y+16,ink)
-            finally:
-                clip(self.r,None)
+        task = None
+        beat = 0
+        if working:
+            old = self.clock_boards(old_digits)
+            # Keep shared slats in place while the carpenter works from right to left.
+            jobs = sorted(old ^ boards, key=lambda r: (r[0], r[1]), reverse=True)
+            boards = old.copy()
+            phase = progress(2.5,4.7)*len(jobs)
+            done = int(phase)
+            boards.symmetric_difference_update(jobs[:done])
+            if done < len(jobs):
+                task = jobs[done]
+                beat = phase-done
+                if beat >= .6:
+                    boards.symmetric_difference_update([task])
+        for board in sorted(boards):
+            self.clock_board(*board)
+        for dot in (288,330):
+            self.box(ENGINEER_SLOTS[2],dot,10,10,(202,153,95))
+            self.box(ENGINEER_SLOTS[2]+3,dot+3,4,4,(97,82,64))
+        if not working or elapsed<.35 or elapsed>11.65:
+            return
 
-        site, home = right+25, 875
+        site, home = ENGINEER_SLOTS[-1]+95, 875
         if elapsed<2.5:
             x = round(home+(site-home)*progress(.35,1.85))
-        elif elapsed<4.9:
-            x = wiped+25
-        elif elapsed<7.2:
-            x = painted+25
+        elif elapsed<7.2 and task:
+            x = task[0]+27
         else:
             x = round(site+(home-site)*progress(9.65,2))
         walking = .35<elapsed<2.2 or 9.65<elapsed<11.65
@@ -364,18 +367,18 @@ class Display:
         self.box(case_x+4,case_y-4,9,5,(160,122,78))
         self.box(case_x,case_y,19,10,(157,79,51))
         self.box(case_x,case_y+3,19,2,(219,148,77))
-        if 2.5<=elapsed<7.2:
-            tool_x = x-25
-            # A long-handled cloth scrubs up and down before the roller follows.
-            lift = round(8*sin(elapsed*17)) if elapsed<4.9 else 0
-            self.box(tool_x+2,y+58+lift,3,101-lift,(164,130,87))
-            if elapsed<4.9:
-                self.box(tool_x-4,y+39+lift,12,27,(123,175,158))
-                self.box(tool_x-4,y+43+lift,12,3,(188,208,172))
-            else:
-                self.box(tool_x-3,y+15,7,118,(219,191,141))
-                self.box(tool_x,y+131,14,3,ink)
-                self.box(tool_x+11,y+131,3,28,ink)
+        if 2.5<=elapsed<7.2 and task:
+            bx,by,_,_ = task
+            # Climb the short ladder to reach the nail, then swing the claw hammer.
+            for lx in (x-9,x+9):
+                self.box(lx,by+40,3,441-by-40,(133,99,62))
+            for rung in range(by+47,438,11):
+                self.box(x-6,rung,15,3,(182,137,79))
+            y = by-152
+            swing = round(8*abs(sin(beat*3.14159*2)))
+            self.box(bx+5,by+4-swing,3,13,(199,147,87))
+            self.box(bx+1,by+2-swing,12,5,(168,170,157))
+            self.box(bx+9,by+6-swing,4,3,(125,129,121))
         elif 7.2<=elapsed<9.65:
             sweep = round(8*sin(elapsed*9))
             for step in range(8):

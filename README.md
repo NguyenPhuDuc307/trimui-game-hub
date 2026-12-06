@@ -43,7 +43,7 @@ Sau khi xác nhận Game Hub mở được từ menu **Apps**, chép `Optional/g
 | Y | Bật hoặc tắt chế độ đồng hồ (AOD) |
 | Giữ START 1,5 giây | Thoát Game Hub về StockOS |
 
-Trong **Ứng dụng → Cài đặt Game Hub**, bạn có thể chỉnh thời gian chuyển slide, chọn mặt đồng hồ hoặc mở **Hướng dẫn** để tra cứu phím. Ở mặt **Kỹ sư đồng hồ**, mỗi phút người thợ mang hộp đồ từ nhà ra, lau số cũ, sơn số mới, quét dọn rồi về nhà. Khi AOD hoạt động, Game Hub giữ máy thức, hạ độ sáng màn hình xuống mức thấp nhất và tắt LED trang trí. Khi thoát AOD, ứng dụng khôi phục độ sáng và trạng thái LED trước đó.
+Trong **Ứng dụng → Cài đặt Game Hub**, bạn có thể chỉnh thời gian chuyển slide, chọn mặt đồng hồ hoặc mở **Hướng dẫn** để tra cứu phím. Ở mặt **Kỹ sư đồng hồ**, mỗi phút người thợ mang hộp đồ từ nhà ra, tháo và đóng lại các thanh gỗ để đổi chữ số, quét dọn rồi về nhà. Khi AOD hoạt động, Game Hub giữ máy thức, hạ độ sáng màn hình xuống mức thấp nhất và tắt LED trang trí. Khi thoát AOD, ứng dụng khôi phục độ sáng và trạng thái LED trước đó.
 
 ## Khắc phục sự cố
 
