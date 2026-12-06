@@ -1,3 +1,4 @@
+from functools import lru_cache
 import calendar
 import ctypes as c
 from pathlib import Path
@@ -55,9 +56,23 @@ GRID_COLUMNS = 4
 GRID_ROWS = 3
 ENGINEER_SLOTS = (322, 412, 508, 538, 628)
 
-def engineer_duration(before, after):
-    return 0.8 + 8.5*sum(a!=b for a,b in zip(before,after)) + 2.5
+@lru_cache(maxsize=8)
+def clock_boards(digits):
+    patterns = ('abcdef','bc','abdeg','abcdg','bcfg','acdfg','acdefg','abc','abcdefg','abcdfg')
+    segments = ((9,0,48,11),(57,9,11,40),(57,60,11,40),
+                (9,99,48,11),(0,60,11,40),(0,9,11,40),(9,50,48,11))
+    return frozenset({(slot+x,256+y,w,h) for digit,slot in zip(digits,ENGINEER_SLOTS)
+            if digit != ':' for name,(x,y,w,h) in zip('abcdefg',segments)
+            if name in patterns[int(digit)]})
 
+@lru_cache(maxsize=4)
+def engineer_jobs(before, after):
+    old, new = clock_boards(before), clock_boards(after)
+    # Work on one ladder column at a time, from the cottage toward the left.
+    return sorted(old ^ new,key=lambda board: (-board[0], board in new, board[1]))
+
+def engineer_duration(before, after):
+    return 5 + min(47,3.6*len(engineer_jobs(before,after)))
 
 TABS=('Gần đây', 'Tất cả', 'Yêu thích', 'Hệ máy', 'Ứng dụng', 'Ports')
 blend_mode=bind(sdl,'SDL_SetRenderDrawBlendMode',I,P,I)
@@ -299,14 +314,6 @@ class Display:
         self.box(275,363,12,12,(115,68,39))
         self.box(277,365,4,4,(156,94,48))
 
-    def clock_boards(self, digits):
-        patterns = ('abcdef','bc','abdeg','abcdg','bcfg','acdfg','acdefg','abc','abcdefg','abcdfg')
-        segments = ((9,0,48,11),(57,9,11,40),(57,60,11,40),
-                    (9,99,48,11),(0,60,11,40),(0,9,11,40),(9,50,48,11))
-        return {(slot+x,256+y,w,h) for digit,slot in zip(digits,ENGINEER_SLOTS)
-                if digit != ':' for name,(x,y,w,h) in zip('abcdefg',segments)
-                if name in patterns[int(digit)]}
-
     def clock_board(self, x, y, w, h):
         self.box(x+2,y+3,w,h,(54,34,25))
         self.box(x,y,w,h,(207,155,91))
@@ -396,11 +403,11 @@ class Display:
         dx, dy = cos(angle), -sin(angle)
         def point(length, width):
             return round(x+length*dx-width*dy), round(base+length*dy+width*dx)
-        for length in range(0,128,3):
+        for length in range(0,156,3):
             for width in (-8,8):
                 px,py = point(length,width)
                 self.box(px,py,4,4,(164,108,63))
-        for length in range(6,126,12):
+        for length in range(6,154,12):
             for width in range(-6,9,3):
                 px,py = point(length,width)
                 self.box(px,py,4,3,(214,163,99))
@@ -415,7 +422,7 @@ class Display:
             return round(start+(end-start)*ramp(fraction))
         self.farm_cottage(ramp(min(elapsed,duration-elapsed)*3) if working else 0)
         self.farm_sign()
-        boards = self.clock_boards(digits)
+        boards = clock_boards(digits)
         for dot in (288,330):
             self.box(ENGINEER_SLOTS[2],dot,10,10,(202,153,95))
             self.box(ENGINEER_SLOTS[2]+3,dot+3,4,4,(97,82,64))
@@ -425,65 +432,69 @@ class Display:
             return
 
         home, floor_y = 875,444
-        job = min(len(changed)-1,int(max(0,elapsed-.8)//8.5))
-        phase = elapsed-.8-job*8.5
-        digit = changed[job]
-        site = ENGINEER_SLOTS[digit]+36
-        previous = ENGINEER_SLOTS[changed[job-1]]+36 if job else home
-        partial = list(old_digits)
-        for i in changed[:job]:
-            partial[i] = digits[i]
-        visible = self.clock_boards(''.join(partial))
-        partial[digit] = digits[digit]
-        finished = self.clock_boards(''.join(partial))
-        removed = sorted(visible-finished)
-        added = sorted(finished-visible)
-        debris = []
-        target = None
-        for i,board in enumerate(removed):
-            age = phase-(2.9+1.3*(i+.45)/len(removed))
-            if age<0:
-                if target is None and phase>=2.9:
-                    target = board
+        jobs = engineer_jobs(old_digits,digits)
+        old = clock_boards(old_digits)
+        slot = (duration-5)/len(jobs)
+        work_time = max(0,elapsed-.8)
+        index = min(len(jobs)-1,int(work_time/slot))
+        phase = (work_time-index*slot)/slot
+        board = jobs[index]
+        bx,by,_,_ = board
+        site = bx+21
+        prev = jobs[index-1] if index else None
+        following = jobs[index+1] if index+1<len(jobs) else None
+        same_column = prev is not None and prev[0]==bx
+        stay_up = following is not None and following[0]==bx
+        previous_x = prev[0]+21 if prev else home
+        previous_y = prev[1]+43 if same_column else floor_y
+        x = mix(previous_x,site,phase/.24)
+        ground = mix(previous_y,by+43,(phase-(0 if same_column else .34))/(.52 if same_column else .18))
+        lift = 1 if same_column else ramp((phase-.24)/.10)
+        if not stay_up:
+            ground = mix(ground,floor_y,(phase-.76)/.14)
+            lift *= 1-ramp((phase-.90)/.10)
+        visible = set(old)
+        visible.symmetric_difference_update(jobs[:index])
+        if phase>=.70:
+            visible.symmetric_difference_update((board,))
+        for plank in sorted(visible):
+            self.clock_board(*plank)
+
+        # Sweep along the ground after every board has been serviced.
+        cleanup = work_time-slot*len(jobs)
+        sweeping = 0<=cleanup<2.35
+        returning = cleanup>=2.35
+        sweep_end = max(item[0] for item in jobs)+45
+        if sweeping:
+            x = mix(site,sweep_end,cleanup/2.35)
+        elif returning:
+            x = mix(sweep_end,home,(cleanup-2.35)/1.5)
+        for i,(ox,oy,w,h) in enumerate(jobs):
+            age = work_time-(i+.70)*slot
+            if age<0 or jobs[i] not in old:
                 continue
-            visible.remove(board)
-            fall = ramp(age/.6)
-            bx,by,w,h = board
-            land = site-40+i*9
-            if phase < 7.25+i*.09:
-                debris.append((mix(bx,land,fall),mix(by,437-i%2*5,fall*fall)-round(10*sin(pi*fall)),
-                               mix(w,30,fall),mix(h,5,fall)))
-        for i,board in enumerate(added):
-            step = (phase-4.35)*len(added)/1.65-i
-            if step>=.8:
-                visible.add(board)
-            elif step>=0:
-                target = board
-                bx,by,w,h = board
-                debris.append((mix(site-10,bx,step/.8),mix(319,by,step/.8),
-                               mix(32,w,step/.8),mix(6,h,step/.8)))
-        for board in sorted(visible):
-            self.clock_board(*board)
-        for plank in debris:
-            self.box(*plank,(202,148,83))
-            self.box(plank[0]+1,plank[1],max(1,plank[2]-2),2,(240,193,120))
+            land = ox+22
+            if returning or (sweeping and x>=land+15):
+                continue
+            fall = ramp(age/.56)
+            px = mix(ox,land,fall)
+            py = mix(oy,436-i%3*4,fall*fall)-round(12*sin(pi*fall))
+            pw,ph = mix(w,31,fall),mix(h,5,fall)
+            self.box(px,py,pw,ph,(202,148,83))
+            self.box(px+1,py,max(1,pw-2),2,(240,193,120))
 
         if elapsed<.35 or elapsed>duration-.35:
             return
-        x = mix(previous,site,phase/1.35)
-        returning = phase>=8.5
-        if returning:
-            x = mix(site,home,(phase-8.5)/1.9)
-        lift = ramp((phase-1.35)/.65)*ramp((8.4-phase)/.6)
-        climb = ramp((phase-2)/.9)*ramp((6.95-phase)/.9)
-        ground = floor_y-round(117*climb)
-        angle = lift*pi*.48 + (1-lift)*pi
-        self.carpenter_ladder(x,mix(floor_y-24,floor_y-2,lift),angle)
-        walking = phase<1.35 or returning or 0<climb<1
-        sweeping = 6.95<=phase<7.8
-        pose = 'sweep' if sweeping else 'hammer' if 2.9<=phase<=6.05 else 'walk'
-        frame = 1+int(elapsed*7)%2 if walking else int(elapsed*8)%2 if pose!='walk' else 0
-        self.farm_worker(x,ground,pose,frame,returning)
+        target = board if .52<=phase<.76 else None
+        if target and board not in old and phase<.70:
+            step = ramp((phase-.52)/.18)
+            self.box(mix(x-12,bx,step),mix(ground-28,by,step),
+                     mix(30,board[2],step),mix(5,board[3],step),(220,168,101))
+        self.carpenter_ladder(x,mix(floor_y-24,floor_y-2,lift),pi-lift*pi*.5)
+        walking = (phase<.52 or .76<=phase<1 or returning)
+        pose = 'sweep' if sweeping else 'hammer' if target else 'walk'
+        frame = 1+int(elapsed*7)%2 if walking and pose=='walk' else int(elapsed*8)%2
+        self.farm_worker(x,ground,pose,frame,returning or sweeping)
         if target:
             bx,by,_,_ = target
             hx,hy = bx+4,by+4-round(6*abs(sin(elapsed*21)))
@@ -499,7 +510,7 @@ class Display:
                 self.box(mix(x-13,tip,j/9),ground-31+j*3,3,5,(175,127,71))
             self.box(tip-5,ground-2,15,5,(214,164,82))
         # Fresh timber on the outward walk, salvaged timber on the way back.
-        if walking or phase<2 or phase>=7.8:
+        if pose=='walk' and ground>=floor_y-2:
             for j in range(3):
                 self.box(x-22+j*2,ground-30-j*5,42,5,(208-j*12,154-j*9,89))
             self.box(x+2,ground-40,4,15,(107,76,56))
