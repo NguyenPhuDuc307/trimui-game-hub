@@ -55,8 +55,9 @@ INK=(240,245,249)
 DIM=(169,187,204)
 GRID_COLUMNS = 4
 GRID_ROWS = 3
-# The usable panel is x=184..603, y=251..396. Include the 2x3 px wood shadow.
-SIGN_CENTER_X, SIGN_CENTER_Y = 394, 324
+# Anchors on the 480x320 farm map, shown at double pixel size.
+SIGN_CENTER_X, SIGN_CENTER_Y = 456, 337
+COTTAGE_X, DOORSTEP_Y, YARD_Y = 810, 411, 466
 DIGIT_CENTERS = (-153, -63, 63, 153)
 
 @lru_cache(maxsize=8)
@@ -102,7 +103,7 @@ def cleanup_steps(before, after):
     if current!=ladder:
         steps.append(('walk',current,ladder,max(.4,abs(current-ladder)/115)))
     steps.append(('lift',ladder,ladder,.85))
-    steps.append(('return',ladder,742,max(1.45,abs(742-ladder)/145)))
+    steps.append(('return',ladder,COTTAGE_X,max(1.45,abs(COTTAGE_X-ladder)/145)))
     return tuple(steps)
 
 def engineer_duration(before, after):
@@ -302,20 +303,20 @@ class Display:
 
     def farm_workshop(self, door):
         if self.workshop is None:
-            asset = Path(__file__).with_name('farm-workshop-local.png')
+            asset = Path(__file__).with_name('farm-layout-local.png')
             self.workshop = False
             if asset.is_file():
                 self.workshop, _, _ = self.make_texture(load(bytes(asset)))
                 if self.workshop:
                     texture_filter(self.workshop,0)
         if self.workshop:
-            copy(self.r,self.workshop,None,c.byref(Rect(92,81,840,560)))
+            copy(self.r,self.workshop,None,c.byref(Rect(32,66,960,640)))
             width = round(21*door)
             if width:
-                self.box(752-width,341,width,54,(48,32,26))
+                self.box(COTTAGE_X+10-width,DOORSTEP_Y-65,width,54,(48,32,26))
         else:
-            self.box(168,235,453,172,(80,56,40))
-            self.box(175,242,439,158,(50,62,52))
+            self.box(SIGN_CENTER_X-248,SIGN_CENTER_Y-88,496,176,(80,56,40))
+            self.box(SIGN_CENTER_X-232,SIGN_CENTER_Y-73,464,146,(50,62,52))
 
     def clock_board(self, x, y, w, h, nail_count=2):
         self.box(x+2,y+3,w,h,(54,34,25))
@@ -439,7 +440,7 @@ class Display:
                 self.clock_board(*board)
             return
 
-        home, floor_y = 742,466
+        home, floor_y = COTTAGE_X,YARD_Y
         jobs = engineer_jobs(old_digits,digits)
         old = clock_boards(old_digits)
         steps = cleanup_steps(old_digits,digits)
@@ -515,9 +516,9 @@ class Display:
         pose = 'sweep' if sweeping else 'hammer' if target else 'walk'
         frame = 1+int(elapsed*7)%2 if walking and pose=='walk' else int(elapsed*8)%2
         if index==0 and phase<.24:
-            ground = mix(409,floor_y,phase/.24)
+            ground = mix(DOORSTEP_Y,floor_y,phase/.24)
         if returning:
-            ground = mix(floor_y,409,part)
+            ground = mix(floor_y,DOORSTEP_Y,part)
         climbing = walking and ground<floor_y-4 and lift>.95 and cleanup<0
         row = 3 if target else 4 if sweeping else 2 if climbing else int(facing_right)
         crouch = round(19*sin(pi*part)) if sweeping or state=='lift' else 0
