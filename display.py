@@ -30,6 +30,7 @@ renderer=bind(sdl,'SDL_CreateRenderer',P,P,I,c.c_uint32)
 set_color=bind(sdl,'SDL_SetRenderDrawColor',I,P,B,B,B,B)
 clip=bind(sdl,'SDL_RenderSetClipRect',I,P,c.POINTER(Rect))
 fill=bind(sdl,'SDL_RenderFillRect',I,P,c.POINTER(Rect))
+fill_rects=bind(sdl,'SDL_RenderFillRects',I,P,c.POINTER(Rect),I)
 present=bind(sdl,'SDL_RenderPresent',None,P)
 copy=bind(sdl,'SDL_RenderCopy',I,P,P,c.POINTER(Rect),c.POINTER(Rect))
 texture=bind(sdl,'SDL_CreateTextureFromSurface',P,P,P)
@@ -52,6 +53,7 @@ INK=(240,245,249)
 DIM=(169,187,204)
 GRID_COLUMNS = 4
 GRID_ROWS = 3
+ENGINEER_SLOTS = (322, 412, 508, 538, 628)
 TABS=('Gần đây', 'Tất cả', 'Yêu thích', 'Hệ máy', 'Ứng dụng', 'Ports')
 blend_mode=bind(sdl,'SDL_SetRenderDrawBlendMode',I,P,I)
 
@@ -239,18 +241,41 @@ class Display:
             for px in (x+edge, x+width-edge-1):
                 fill(self.r, c.byref(Rect(px,y+row,1,1)))
 
+    def paint_clock_digits(self, digits, y, ink):
+        # Seven-segment strokes with chamfered ends. Fixed slots keep each
+        # digit still as the painter crosses from the old time to the new.
+        shapes = ('abcdef', 'bc', 'abdeg', 'abcdg', 'bcfg',
+                  'acdfg', 'acdefg', 'abc', 'abcdefg', 'abcdfg')
+        segments = ((9,0,False), (65,8,True), (65,62,True),
+                    (9,108,False), (0,62,True), (0,8,True), (9,54,False))
+        rects = []
+        for char,x in zip(digits, ENGINEER_SLOTS):
+            if char == ':':
+                rects.extend((Rect(x,y+36,9,9), Rect(x,y+75,9,9)))
+                continue
+            for name,(dx,dy,vertical) in zip('abcdefg', segments):
+                if name not in shapes[int(char)]:
+                    continue
+                for line in range(10):
+                    inset = min(4, abs(2*line-9)//2)
+                    if vertical:
+                        rects.append(Rect(x+dx+line,y+dy+inset,1,47-2*inset))
+                    else:
+                        rects.append(Rect(x+dx+inset,y+dy+line,57-2*inset,1))
+        set_color(self.r,*ink,255)
+        fill_rects(self.r,(Rect*len(rects))(*rects),len(rects))
+
     def draw_engineer(self, digits, old_digits, elapsed):
-        size, y = 124, 240
+        y = 240
         ink = (197, 211, 206)
-        left = (1024-self.width(digits,size))//2
-        self.text(left, y, old_digits or digits, size, ink)
+        self.paint_clock_digits(old_digits or digits, y+16, ink)
         if not old_digits or old_digits == digits:
             return
 
         # The roller travels from the right edge to the first changed digit.
         first = next(i for i,(a,b) in enumerate(zip(old_digits,digits)) if a!=b)
-        start = left+self.width(digits,size)+8
-        end = left+self.width(digits[:first],size)-3
+        start = ENGINEER_SLOTS[-1]+83
+        end = ENGINEER_SLOTS[first]-3
         travel = min(1, max(0, (elapsed-1)/1.7))
         roller = round(start+(end-start)*travel)
         if travel:
@@ -258,7 +283,7 @@ class Display:
             clip(self.r, c.byref(area))
             try:
                 self.box(roller,y,1024-roller,180,(0,0,0))
-                self.text(left,y,digits,size,ink)
+                self.paint_clock_digits(digits,y+16,ink)
             finally:
                 clip(self.r,None)
 
@@ -270,9 +295,9 @@ class Display:
         foot = round(5*sin(elapsed*16))
         x = roller+26
         gold, blue, skin = (224,166,71), (81,135,159), (195,157,128)
-        self.box(roller-3,y+28,6,98,(176,187,181))
-        self.box(roller,y+125,14,3,ink)
-        self.box(roller+11,y+125,3,36,ink)
+        self.box(roller-3,y+15,6,120,(176,187,181))
+        self.box(roller,y+134,14,3,ink)
+        self.box(roller+11,y+134,3,27,ink)
         self.box(x-8, y+149,16,15,skin)
         self.box(x-10,y+144,19,9,gold)
         self.box(x-14,y+151,23,4,gold)
