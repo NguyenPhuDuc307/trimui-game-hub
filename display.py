@@ -241,33 +241,58 @@ class Display:
             for px in (x+edge, x+width-edge-1):
                 fill(self.r, c.byref(Rect(px,y+row,1,1)))
 
+    def farm_sign(self):
+        # Two posts and three planks, drawn again under the roller's clip.
+        for x in (324,674):
+            self.box(x,386,17,46,(78,46,33))
+            self.box(x+4,386,4,43,(143,89,51))
+            for dx,dy in ((-9,0),(-4,4),(18,2),(22,-3)):
+                self.box(x+dx,430+dy,4,7,(94,129,67))
+        self.box(280,222,464,168,(65,40,32))
+        for row in range(3):
+            y = 226+row*53
+            self.box(284,y,456,51,(99+row*3,60+row*2,42))
+            self.box(288,y,448,3,(160,107,65))
+            self.box(288,y+47,448,3,(78,46,35))
+            for x in (292,726):
+                self.box(x,y+20,5,5,(58,41,36))
+                self.box(x,y+20,3,2,(186,147,97))
+            self.box(302+row*9,y+38,15,2,(123,78,49))
+            self.box(697-row*5,y+9,17,2,(123,78,49))
+        # Sunflower rooted beside the left post.
+        self.box(279,373,4,56,(91,123,57))
+        for x,y in ((268,396),(283,385)):
+            self.box(x,y,10,5,(115,151,68))
+            self.box(x+3,y+5,7,3,(81,111,55))
+        for dx,dy in ((-5,-14),(4,-11),(8,-4),(5,5),(-4,9),(-12,5),(-15,-4),(-12,-11)):
+            self.box(281+dx,369+dy,8,8,(219,161,64))
+        self.box(275,363,12,12,(115,68,39))
+        self.box(277,365,4,4,(156,94,48))
+
     def paint_clock_digits(self, digits, y, ink):
-        # Seven-segment strokes with chamfered ends. Fixed slots keep each
-        # digit still as the painter crosses from the old time to the new.
-        shapes = ('abcdef', 'bc', 'abdeg', 'abcdg', 'bcfg',
-                  'acdfg', 'acdefg', 'abc', 'abcdefg', 'abcdfg')
-        segments = ((9,0,False), (65,8,True), (65,62,True),
-                    (9,108,False), (0,62,True), (0,8,True), (9,54,False))
-        rects = []
+        # Original five-pixel-wide numerals, like lettering on a farm sign.
+        glyphs = ('0e11131519110e','040c040404040e','0e11010204081f',
+                  '1e01010e01011e','02060a121f0202','1f10101e01011e',
+                  '0608101e11110e','1f010204080808','0e11110e11110e',
+                  '0e11110f01020c')
+        tiles = []
         for char,x in zip(digits, ENGINEER_SLOTS):
             if char == ':':
-                rects.extend((Rect(x,y+36,9,9), Rect(x,y+75,9,9)))
+                tiles.extend((Rect(x,y+27,9,9),Rect(x,y+71,9,9)))
                 continue
-            for name,(dx,dy,vertical) in zip('abcdefg', segments):
-                if name not in shapes[int(char)]:
-                    continue
-                for line in range(10):
-                    inset = min(4, abs(2*line-9)//2)
-                    if vertical:
-                        rects.append(Rect(x+dx+line,y+dy+inset,1,47-2*inset))
-                    else:
-                        rects.append(Rect(x+dx+inset,y+dy+line,57-2*inset,1))
-        set_color(self.r,*ink,255)
-        fill_rects(self.r,(Rect*len(rects))(*rects),len(rects))
+            for row,mask in enumerate(bytes.fromhex(glyphs[int(char)])):
+                for col in range(5):
+                    if mask & (16>>col):
+                        tiles.append(Rect(x+col*13,y+row*15,13,15))
+        for offset,color in ((4,(56,35,30)),(0,ink)):
+            rects = (Rect*len(tiles))(*(Rect(r.x+offset,r.y+offset,r.w,r.h) for r in tiles))
+            set_color(self.r,*color,255)
+            fill_rects(self.r,rects,len(rects))
 
     def draw_engineer(self, digits, old_digits, elapsed):
         y = 240
-        ink = (197, 211, 206)
+        ink = (249, 222, 164)
+        self.farm_sign()
         self.paint_clock_digits(old_digits or digits, y+16, ink)
         if not old_digits or old_digits == digits:
             return
@@ -282,7 +307,7 @@ class Display:
             area = Rect(roller, y, 1024-roller, 180)
             clip(self.r, c.byref(area))
             try:
-                self.box(roller,y,1024-roller,180,(0,0,0))
+                self.farm_sign()
                 self.paint_clock_digits(digits,y+16,ink)
             finally:
                 clip(self.r,None)
@@ -294,20 +319,23 @@ class Display:
         # Pixel-art painter in blue overalls, pushing a long-handled roller.
         foot = round(5*sin(elapsed*16))
         x = roller+26
-        gold, blue, skin = (224,166,71), (81,135,159), (195,157,128)
+        gold, blue, skin = (229,184,97), (78,117,139), (222,166,119)
         self.box(roller-3,y+15,6,120,(176,187,181))
         self.box(roller,y+134,14,3,ink)
         self.box(roller+11,y+134,3,27,ink)
         self.box(x-8, y+149,16,15,skin)
         self.box(x-10,y+144,19,9,gold)
-        self.box(x-14,y+151,23,4,gold)
+        self.box(x-10,y+149,19,3,(150,86,51))
+        self.box(x-17,y+152,30,4,gold)
+        self.box(x-7,y+158,3,3,(64,44,37))
         self.box(x-8,y+164,18,28,blue)
-        self.box(x-15,y+159,10,12,blue)
+        self.box(x-15,y+159,10,12,(171,91,67))
+        self.box(x-5,y+166,3,7,(218,171,90))
         self.box(x-17,y+157,6,6,skin)
         self.box(x-7,y+191,7,12+foot,blue)
         self.box(x+3,y+191,7,12-foot,blue)
-        self.box(x-10,y+202+foot,10,4,ink)
-        self.box(x,y+202-foot,10,4,ink)
+        self.box(x-10,y+202+foot,10,4,(145,96,66))
+        self.box(x,y+202-foot,10,4,(145,96,66))
 
     def draw_clock(self, now, style, old_digits='', elapsed=0):
         minute = time.strftime('%H:%M', now)
