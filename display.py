@@ -108,12 +108,14 @@ class Display:
         self.system_icons = {}
         self.menu_texture = create_texture(self.r, 0x16762004, 2, 1024, 768)
         self.menu_key = None
+        self.worker_atlas = None
         self.workshop = None
         self.stars, _, _ = self.make_texture(load(bytes(Path(__file__).with_name('stars.png'))))
         self.status_icons, _, _ = self.make_texture(load(bytes(Path(__file__).with_name('status-icons.png'))))
         self.scrim, _, _ = self.make_texture(load(bytes(Path(__file__).with_name('scrim.png'))))
 
     def close(self):
+        if self.worker_atlas:destroy(self.worker_atlas)
         if self.workshop:destroy(self.workshop)
         if self.menu_texture:destroy(self.menu_texture)
         if self.scrim:destroy(self.scrim)
@@ -298,6 +300,23 @@ class Display:
             self.box(nx,ny,3,3,(84,70,55))
             self.box(nx,ny,2,1,(218,208,173))
 
+    def worker_sprite(self, x, feet, row, frame):
+        # Optional local atlas: four 16x32 frames per pose (left, right, climb, work, clean).
+        if self.worker_atlas is None:
+            asset = Path(__file__).with_name('farm-worker-local.png')
+            self.worker_atlas = False
+            if asset.is_file():
+                tex,w,h = self.make_texture(load(bytes(asset)))
+                if tex and (w,h)==(64,160):
+                    self.worker_atlas = tex
+                    texture_filter(tex,0)
+                elif tex:
+                    destroy(tex)
+        if self.worker_atlas:
+            copy(self.r,self.worker_atlas,c.byref(Rect(frame*16,row*32,16,32)),
+                 c.byref(Rect(x-24,feet-93,48,96)))
+        return bool(self.worker_atlas)
+
     def farm_worker(self, x, ground, pose, frame, face_right):
         # 16-pixel sprite facing left. Hat, kerchief and apron share an outline.
         palette = {'o':(63,42,45),'h':(148,91,51),'s':(209,153,76),
@@ -438,12 +457,16 @@ class Display:
             ground = mix(423,floor_y,phase/.24)
         if returning:
             ground = mix(floor_y,423,(cleanup-2.35)/1.5)
-        self.farm_worker(x,ground,pose,frame,returning or sweeping)
+        climbing = walking and ground<floor_y-4 and lift>.95 and cleanup<0
+        row = 3 if target else 4 if sweeping else 2 if climbing else int(returning)
+        sprite = self.worker_sprite(x,ground,row,int(elapsed*7)%4 if walking or target or sweeping else 0)
+        if not sprite:
+            self.farm_worker(x,ground,pose,frame,returning or sweeping)
         if target:
             bx,by,_,_ = target
             hx,hy = bx+4,by+4-round(6*abs(sin(elapsed*21)))
             # Articulated arm reaches from the ladder to the slat.
-            for j in range(12):
+            for j in range(0 if sprite else 12):
                 self.box(mix(x-14,hx,j/11),mix(ground-32,hy+10,j/11),5,5,
                          (151,85,62) if j<8 else (226,165,113))
             self.box(hx,hy+1,3,12,(210,155,87))
