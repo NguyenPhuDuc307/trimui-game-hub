@@ -289,40 +289,101 @@ class Display:
             set_color(self.r,*color,255)
             fill_rects(self.r,rects,len(rects))
 
+    def farm_cottage(self, door):
+        wood, trim = (125,79,49), (72,47,36)
+        self.box(799,354,116,88,trim)
+        self.box(803,355,108,83,wood)
+        for y in range(363,437,12):
+            self.box(803,y,108,2,(102,63,43))
+        self.box(884,308,12,31,trim)
+        self.box(882,306,16,5,(168,103,73))
+        for row in range(11):
+            self.box(852-6*row,315+4*row,12+12*row,4,
+                     (172,86,62) if row%3 else (144,70,52))
+        self.box(787,359,140,4,trim)
+        self.box(816,374,30,29,trim)
+        self.box(819,377,24,23,(227,177,96))
+        self.box(829,377,3,23,wood)
+        self.box(819,387,24,3,wood)
+        self.box(859,386,33,54,trim)
+        self.box(862,389,27,49,(45,35,32))
+        width = max(3,round(27*(1-door)))
+        self.box(862,389,width,49,(164,109,64))
+        if width>9:
+            self.box(862+width-7,414,3,4,(239,197,114))
+        self.box(854,439,42,5,(138,112,87))
+        for x,y in ((761,444),(782,446),(808,442),(833,445)):
+            self.box(x,y,13,3,(91,77,62))
+
     def draw_engineer(self, digits, old_digits, elapsed):
         y = 240
         ink = (249, 222, 164)
+        working = bool(old_digits and old_digits != digits and elapsed < 12)
+        door = max(0,min(1,elapsed*3,(12-elapsed)*3)) if working else 0
+        self.farm_cottage(door)
         self.farm_sign()
-        self.paint_clock_digits(old_digits or digits, y+16, ink)
-        if not old_digits or old_digits == digits:
+        self.paint_clock_digits(old_digits if working else digits,y+16,ink)
+        if not working or elapsed < 0.35 or elapsed > 11.65:
             return
 
-        # The roller travels from the right edge to the first changed digit.
         first = next(i for i,(a,b) in enumerate(zip(old_digits,digits)) if a!=b)
-        start = ENGINEER_SLOTS[-1]+83
-        end = ENGINEER_SLOTS[first]-3
-        travel = min(1, max(0, (elapsed-1)/1.7))
-        roller = round(start+(end-start)*travel)
-        if travel:
-            area = Rect(roller, y, 1024-roller, 180)
-            clip(self.r, c.byref(area))
+        left, right = ENGINEER_SLOTS[first]-4, ENGINEER_SLOTS[-1]+71
+        def progress(start, duration):
+            return min(1,max(0,(elapsed-start)/duration))
+        wipe = progress(2.5,2.1)
+        paint = progress(4.9,2.2)
+        wiped = round(right+(left-right)*wipe)
+        painted = round(left+(right-left)*paint)
+        if wipe:
+            clip(self.r,c.byref(Rect(wiped,y,right-wiped+1,146)))
             try:
                 self.farm_sign()
+            finally:
+                clip(self.r,None)
+        if paint:
+            clip(self.r,c.byref(Rect(left,y,painted-left+1,146)))
+            try:
                 self.paint_clock_digits(digits,y+16,ink)
             finally:
                 clip(self.r,None)
 
-        if elapsed < 1:
-            roller += round((1040-start)*(1-elapsed)**2)
-        elif elapsed > 2.7:
-            roller += round((1040-end)*min(1,(elapsed-2.7)/1.3)**2)
-        # Pixel-art painter in blue overalls, pushing a long-handled roller.
-        foot = round(5*sin(elapsed*16))
-        x = roller+26
+        site, home = right+25, 875
+        if elapsed<2.5:
+            x = round(home+(site-home)*progress(.35,1.85))
+        elif elapsed<4.9:
+            x = wiped+25
+        elif elapsed<7.2:
+            x = painted+25
+        else:
+            x = round(site+(home-site)*progress(9.65,2))
+        walking = .35<elapsed<2.2 or 9.65<elapsed<11.65
+        foot = round(5*sin(elapsed*16)) if walking else 0
+        # The toolbox is carried to the sign, set down, then picked up again.
+        case_x = x+10 if walking or elapsed<.5 or elapsed>=9.65 else site+10
+        case_y = 423 if walking else 432
+        self.box(case_x+4,case_y-4,9,5,(160,122,78))
+        self.box(case_x,case_y,19,10,(157,79,51))
+        self.box(case_x,case_y+3,19,2,(219,148,77))
+        if 2.5<=elapsed<7.2:
+            tool_x = x-25
+            # A long-handled cloth scrubs up and down before the roller follows.
+            lift = round(8*sin(elapsed*17)) if elapsed<4.9 else 0
+            self.box(tool_x+2,y+58+lift,3,101-lift,(164,130,87))
+            if elapsed<4.9:
+                self.box(tool_x-4,y+39+lift,12,27,(123,175,158))
+                self.box(tool_x-4,y+43+lift,12,3,(188,208,172))
+            else:
+                self.box(tool_x-3,y+15,7,118,(219,191,141))
+                self.box(tool_x,y+131,14,3,ink)
+                self.box(tool_x+11,y+131,3,28,ink)
+        elif 7.2<=elapsed<9.65:
+            sweep = round(8*sin(elapsed*9))
+            for step in range(8):
+                self.box(x-16+round(sweep*step/7),y+163+step*5,3,6,(167,128,79))
+            self.box(x-23+sweep,y+201,18,4,(222,180,98))
+            for bristle in range(4):
+                self.box(x-23+sweep+bristle*5,y+205,3,4,(185,141,75))
         gold, blue, skin = (229,184,97), (78,117,139), (222,166,119)
-        self.box(roller-3,y+15,6,120,(176,187,181))
-        self.box(roller,y+134,14,3,ink)
-        self.box(roller+11,y+134,3,27,ink)
         self.box(x-8, y+149,16,15,skin)
         self.box(x-10,y+144,19,9,gold)
         self.box(x-10,y+149,19,3,(150,86,51))

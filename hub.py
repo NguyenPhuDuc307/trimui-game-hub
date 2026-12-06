@@ -199,7 +199,7 @@ def show_aod(screen, controls, fd, style):
                 animating = animation_start is not None
                 if screen.update_status() or changed or animating:
                     elapsed = tick-animation_start if animating else 0
-                    if animating and elapsed >= 4:
+                    if animating and elapsed >= 12:
                         animation_start = None
                         animating = False
                     screen.draw_clock(now, style, old_digits if animating else '', elapsed)
