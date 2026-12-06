@@ -71,8 +71,29 @@ def engineer_jobs(before, after):
     # Work on one ladder column at a time, from the cottage toward the left.
     return sorted(old ^ new,key=lambda board: (-board[0], board in new, board[1]))
 
+@lru_cache(maxsize=4)
+def cleanup_steps(before, after):
+    jobs = engineer_jobs(before, after)
+    if not jobs:
+        return ()
+    old = clock_boards(before)
+    ladder = jobs[-1][0]+21
+    current = ladder
+    steps = []
+    for land in sorted({board[0]+22 for board in jobs if board in old}):
+        stop = land+14
+        steps.append(('walk',current,stop,max(.32,abs(stop-current)/115)))
+        steps.append(('collect',stop,stop,1.25))
+        current = stop
+    if current!=ladder:
+        steps.append(('walk',current,ladder,max(.4,abs(current-ladder)/115)))
+    steps.append(('lift',ladder,ladder,.85))
+    steps.append(('return',ladder,742,max(1.45,abs(742-ladder)/145)))
+    return tuple(steps)
+
 def engineer_duration(before, after):
-    return 5 + min(47,3.6*len(engineer_jobs(before,after)))
+    finish = 1.2 + sum(step[3] for step in cleanup_steps(before,after))
+    return min(56,finish + 3.6*len(engineer_jobs(before,after)))
 
 TABS=('Gần đây', 'Tất cả', 'Yêu thích', 'Hệ máy', 'Ứng dụng', 'Ports')
 blend_mode=bind(sdl,'SDL_SetRenderDrawBlendMode',I,P,I)
@@ -267,21 +288,20 @@ class Display:
 
     def farm_workshop(self, door):
         if self.workshop is None:
-            self.workshop, _, _ = self.make_texture(load(bytes(Path(__file__).with_name('farm-workshop.png'))))
-            if self.workshop:
-                texture_filter(self.workshop,0)
+            asset = Path(__file__).with_name('farm-workshop-local.png')
+            self.workshop = False
+            if asset.is_file():
+                self.workshop, _, _ = self.make_texture(load(bytes(asset)))
+                if self.workshop:
+                    texture_filter(self.workshop,0)
         if self.workshop:
             copy(self.r,self.workshop,None,c.byref(Rect(92,81,840,560)))
-        # The painted door slides into its frame as the worker leaves.
-        width = round(33*(1-door))
-        if width:
-            self.box(724,354,width,60,(75,43,24))
-            for offset in range(2,width,7):
-                self.box(724+offset,355,min(5,width-offset),57,(111,64,32))
-            self.box(724,369,width,3,(70,56,42))
-            self.box(724,400,width,3,(70,56,42))
-            if width>=8:
-                self.box(724+width-7,386,4,4,(219,169,87))
+            width = round(21*door)
+            if width:
+                self.box(752-width,341,width,54,(48,32,26))
+        else:
+            self.box(168,235,453,172,(80,56,40))
+            self.box(175,242,439,158,(50,62,52))
 
     def clock_board(self, x, y, w, h):
         self.box(x+2,y+3,w,h,(54,34,25))
@@ -300,7 +320,7 @@ class Display:
             self.box(nx,ny,3,3,(84,70,55))
             self.box(nx,ny,2,1,(218,208,173))
 
-    def worker_sprite(self, x, feet, row, frame):
+    def worker_sprite(self, x, feet, row, frame, crouch=0):
         # Optional local atlas: four 16x32 frames per pose (left, right, climb, work, clean).
         if self.worker_atlas is None:
             asset = Path(__file__).with_name('farm-worker-local.png')
@@ -314,7 +334,7 @@ class Display:
                     destroy(tex)
         if self.worker_atlas:
             copy(self.r,self.worker_atlas,c.byref(Rect(frame*16,row*32,16,32)),
-                 c.byref(Rect(x-24,feet-93,48,96)))
+                 c.byref(Rect(x-24,feet-93+crouch,48,96-crouch)))
         return bool(self.worker_atlas)
 
     def farm_worker(self, x, ground, pose, frame, face_right):
@@ -393,7 +413,8 @@ class Display:
         home, floor_y = 742,466
         jobs = engineer_jobs(old_digits,digits)
         old = clock_boards(old_digits)
-        slot = (duration-5)/len(jobs)
+        steps = cleanup_steps(old_digits,digits)
+        slot = (duration-1.2-sum(step[3] for step in steps))/len(jobs)
         work_time = max(0,elapsed-.8)
         index = min(len(jobs)-1,int(work_time/slot))
         phase = (work_time-index*slot)/slot
@@ -419,21 +440,29 @@ class Display:
         for plank in sorted(visible):
             self.clock_board(*plank)
 
-        # Sweep along the ground after every board has been serviced.
         cleanup = work_time-slot*len(jobs)
-        sweeping = 0<=cleanup<2.35
-        returning = cleanup>=2.35
-        sweep_end = max(item[0] for item in jobs)+45
-        if sweeping:
-            x = mix(site,sweep_end,cleanup/2.35)
-        elif returning:
-            x = mix(sweep_end,home,(cleanup-2.35)/1.5)
+        state, part = '', 0
+        collected = set()
+        facing_right = False
+        if cleanup>=0:
+            remaining = cleanup
+            for state,start,end,seconds in steps:
+                part = ramp(remaining/seconds)
+                if state=='collect' and part>=.6:
+                    collected.add(start-14)
+                x = mix(start,end,part)
+                facing_right = end>start
+                if remaining<seconds:
+                    break
+                remaining -= seconds
+        sweeping = state=='collect'
+        returning = state=='return'
         for i,(ox,oy,w,h) in enumerate(jobs):
             age = work_time-(i+.70)*slot
             if age<0 or jobs[i] not in old:
                 continue
             land = ox+22
-            if returning or (sweeping and x>=land+15):
+            if land in collected:
                 continue
             fall = ramp(age/.56)
             px = mix(ox,land,fall)
@@ -449,19 +478,24 @@ class Display:
             step = ramp((phase-.52)/.18)
             self.box(mix(x-12,bx,step),mix(ground-28,by,step),
                      mix(30,board[2],step),mix(5,board[3],step),(220,168,101))
-        self.carpenter_ladder(x,mix(floor_y-24,floor_y-2,lift),pi-lift*pi*.5)
-        walking = (phase<.52 or .76<=phase<1 or returning)
+        if cleanup>=0:
+            base = mix(floor_y-2,floor_y-24,part) if state=='lift' else floor_y-2
+            self.carpenter_ladder(x if returning else site,floor_y-24 if returning else base,pi)
+        else:
+            self.carpenter_ladder(x,mix(floor_y-24,floor_y-2,lift),pi-lift*pi*.5)
+        walking = state in ('walk','return') if cleanup>=0 else (phase<.52 or .76<=phase<1)
         pose = 'sweep' if sweeping else 'hammer' if target else 'walk'
         frame = 1+int(elapsed*7)%2 if walking and pose=='walk' else int(elapsed*8)%2
         if index==0 and phase<.24:
-            ground = mix(423,floor_y,phase/.24)
+            ground = mix(409,floor_y,phase/.24)
         if returning:
-            ground = mix(floor_y,423,(cleanup-2.35)/1.5)
+            ground = mix(floor_y,409,part)
         climbing = walking and ground<floor_y-4 and lift>.95 and cleanup<0
-        row = 3 if target else 4 if sweeping else 2 if climbing else int(returning)
-        sprite = self.worker_sprite(x,ground,row,int(elapsed*7)%4 if walking or target or sweeping else 0)
+        row = 3 if target else 4 if sweeping else 2 if climbing else int(facing_right)
+        crouch = round(19*sin(pi*part)) if sweeping or state=='lift' else 0
+        sprite = self.worker_sprite(x,ground,row,int(elapsed*7)%4 if walking or target or sweeping else 0,crouch)
         if not sprite:
-            self.farm_worker(x,ground,pose,frame,returning or sweeping)
+            self.farm_worker(x,ground,pose,frame,facing_right)
         if target:
             bx,by,_,_ = target
             hx,hy = bx+4,by+4-round(6*abs(sin(elapsed*21)))
@@ -471,16 +505,18 @@ class Display:
                          (151,85,62) if j<8 else (226,165,113))
             self.box(hx,hy+1,3,12,(210,155,87))
             self.box(hx-4,hy,12,5,(173,177,164))
-        if sweeping:
+        if sweeping and part<.45:
             tip = x-27+round(9*sin(phase*15))
             for j in range(10):
                 self.box(mix(x-13,tip,j/9),ground-31+j*3,3,5,(175,127,71))
             self.box(tip-5,ground-2,15,5,(214,164,82))
         # Fresh timber on the outward walk, salvaged timber on the way back.
-        if pose=='walk' and ground>=floor_y-2:
-            for j in range(3):
-                self.box(x-22+j*2,ground-30-j*5,42,5,(208-j*12,154-j*9,89))
-            self.box(x+2,ground-40,4,15,(107,76,56))
+        if (cleanup<0 and pose=='walk' and ground>=floor_y-2) or collected:
+            pile = min(3,len(collected)) if cleanup>=0 else 3
+            carry_y = ground-30+crouch
+            for j in range(pile):
+                self.box(x-22+j*2,carry_y-j*5,42,5,(208-j*12,154-j*9,89))
+            self.box(x+2,carry_y-(pile-1)*5,4,pile*5,(107,76,56))
 
     def draw_clock(self, now, style, old_digits='', elapsed=0):
         minute = time.strftime('%H:%M', now)

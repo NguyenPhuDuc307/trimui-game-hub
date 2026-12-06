@@ -9,7 +9,7 @@ VERSION = "1.1.0"
 APP_FILES = (
     "config.json", "launch.sh", "hub.py", "library.py", "display.py",
     "icon.png", "cpu-performance.png", "stars.png", "status-icons.png",
-    "scrim.png", "farm-workshop.png", "Roboto.ttf", "LICENSE", "licenses/Roboto-Apache-2.0.txt",
+    "scrim.png", "Roboto.ttf", "LICENSE", "licenses/Roboto-Apache-2.0.txt",
     "README.md",
 )
 AUTOSTART = "gamehub-autostart.sh"
