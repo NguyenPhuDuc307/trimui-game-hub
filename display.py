@@ -31,6 +31,7 @@ renderer=bind(sdl,'SDL_CreateRenderer',P,P,I,c.c_uint32)
 set_color=bind(sdl,'SDL_SetRenderDrawColor',I,P,B,B,B,B)
 clip=bind(sdl,'SDL_RenderSetClipRect',I,P,c.POINTER(Rect))
 fill=bind(sdl,'SDL_RenderFillRect',I,P,c.POINTER(Rect))
+draw_line=bind(sdl,'SDL_RenderDrawLine',I,P,I,I,I,I)
 fill_rects=bind(sdl,'SDL_RenderFillRects',I,P,c.POINTER(Rect),I)
 present=bind(sdl,'SDL_RenderPresent',None,P)
 copy=bind(sdl,'SDL_RenderCopy',I,P,P,c.POINTER(Rect),c.POINTER(Rect))
@@ -316,7 +317,7 @@ class Display:
             self.box(168,235,453,172,(80,56,40))
             self.box(175,242,439,158,(50,62,52))
 
-    def clock_board(self, x, y, w, h):
+    def clock_board(self, x, y, w, h, nail_count=2):
         self.box(x+2,y+3,w,h,(54,34,25))
         self.box(x,y,w,h,(207,155,91))
         self.box(x+1,y,w-2,2,(245,204,135))
@@ -329,9 +330,24 @@ class Display:
             self.box(x+5,y+9,1,14,(162,111,67))
             self.box(x+6,y+22,1,8,(162,111,67))
             nails = ((x+4,y+3),(x+4,y+h-6))
-        for nx,ny in nails:
+        for nx,ny in nails[:nail_count]:
             self.box(nx,ny,3,3,(84,70,55))
             self.box(nx,ny,2,1,(218,208,173))
+
+    def held_board(self, hand_x, hand_y, length, width, angle):
+        # The hand grips the same spot in the grain throughout the rotation.
+        along, across = cos(angle), sin(angle)
+        grip = length//3
+        def point(u,v):
+            u -= grip
+            v -= width//2
+            return round(hand_x+u*along-v*across),round(hand_y+u*across+v*along)
+        def stroke(u,end,v,color):
+            set_color(self.r,*color,255)
+            draw_line(self.r,*point(u,v),*point(end,v))
+        for v in range(width):
+            stroke(0,length-1,v,(245,204,135) if v<2 else (207,155,91))
+        stroke(length//4,2*length//3,width//2,(162,111,67))
 
     def worker_sprite(self, x, feet, row, frame, crouch=0):
         # Optional local atlas: four 16x32 frames per pose (left, right, climb, work, clean).
@@ -443,15 +459,18 @@ class Display:
         x = mix(previous_x,site,phase/.24)
         ground = mix(previous_y,by+43,(phase-(0 if same_column else .34))/(.52 if same_column else .18))
         lift = 1 if same_column else ramp((phase-.24)/.10)
+        installing = board not in old
+        release = .84 if installing else .76
         if not stay_up:
-            ground = mix(ground,floor_y,(phase-.76)/.14)
+            ground = mix(ground,floor_y,(phase-release)/(.92-release))
             lift *= 1-ramp((phase-.90)/.10)
         visible = set(old)
         visible.symmetric_difference_update(jobs[:index])
-        if phase>=.70:
+        if phase>=(.65 if installing else .70):
             visible.symmetric_difference_update((board,))
         for plank in sorted(visible):
-            self.clock_board(*plank)
+            nail_count = int(phase>=.715)+int(phase>=.815) if installing and plank==board else 2
+            self.clock_board(*plank,nail_count)
 
         cleanup = work_time-slot*len(jobs)
         state, part = '', 0
@@ -486,17 +505,13 @@ class Display:
 
         if elapsed<.35 or elapsed>duration-.35:
             return
-        target = board if .52<=phase<.76 else None
-        if target and board not in old and phase<.70:
-            step = ramp((phase-.52)/.18)
-            self.box(mix(x-12,bx,step),mix(ground-28,by,step),
-                     mix(30,board[2],step),mix(5,board[3],step),(220,168,101))
+        target = board if (.65 if installing else .52)<=phase<release else None
         if cleanup>=0:
             base = mix(floor_y-2,floor_y-24,part) if state=='lift' else floor_y-2
             self.carpenter_ladder(x if returning else site,floor_y-24 if returning else base,pi)
         else:
             self.carpenter_ladder(x,mix(floor_y-24,floor_y-2,lift),pi-lift*pi*.5)
-        walking = state in ('walk','return') if cleanup>=0 else (phase<.52 or .76<=phase<1)
+        walking = state in ('walk','return') if cleanup>=0 else (phase<.52 or release<=phase<1)
         pose = 'sweep' if sweeping else 'hammer' if target else 'walk'
         frame = 1+int(elapsed*7)%2 if walking and pose=='walk' else int(elapsed*8)%2
         if index==0 and phase<.24:
@@ -509,22 +524,44 @@ class Display:
         sprite = self.worker_sprite(x,ground,row,int(elapsed*7)%4 if walking or target or sweeping else 0,crouch)
         if not sprite:
             self.farm_worker(x,ground,pose,frame,facing_right)
+        if installing and phase<release:
+            w,h = board[2:]
+            vertical = h>w
+            length,width = max(w,h),min(w,h)
+            # Lift the slat against the chest, turn it, then press it onto the sign.
+            t = ramp((phase-.42)/.23)
+            smooth = t*t*(3-2*t)
+            angle = (-.22)*(1-smooth)+(pi/2 if vertical else 0)*smooth
+            seat_x = bx+(w-1-width//2 if vertical else length//3)
+            seat_y = by+(length//3 if vertical else width//2)
+            hand_x = mix(x-13,seat_x,smooth)
+            hand_y = mix(ground-29,seat_y,smooth)-round(7*sin(pi*t))
+            if phase<.65:
+                self.held_board(hand_x,hand_y,length,width,angle)
+            self.box(hand_x-3,hand_y+1,7,4,(197,126,83))
+            self.box(hand_x-3,hand_y,5,3,(243,183,123))
         if target:
-            bx,by,_,_ = target
-            hx,hy = bx+4,by+4-round(6*abs(sin(elapsed*21)))
-            # Articulated arm reaches from the ladder to the slat.
-            for j in range(0 if sprite else 12):
-                self.box(mix(x-14,hx,j/11),mix(ground-32,hy+10,j/11),5,5,
-                         (151,85,62) if j<8 else (226,165,113))
-            self.box(hx,hy+1,3,12,(210,155,87))
-            self.box(hx-4,hy,12,5,(173,177,164))
+            bx,by,w,h = target
+            if installing:
+                second = phase>=.745
+                nail_x = bx+(w-5 if second and w>h else 4)
+                nail_y = by+(h-5 if second and h>w else 4)
+                strike = .815 if second else .715
+                swing = round(13*min(1,abs(phase-strike)/.047))
+                hx,hy = nail_x,nail_y-swing
+            else:
+                hx,hy = bx+4,by+4-round(6*abs(sin(elapsed*21)))
+            set_color(self.r,171,109,73,255)
+            draw_line(self.r,x-10,ground-35,hx+5,hy+10)
+            self.box(hx+3,hy+1,3,11,(210,155,87))
+            self.box(hx-3,hy-2,12,5,(173,177,164))
         if sweeping and part<.45:
             tip = x-27+round(9*sin(phase*15))
             for j in range(10):
                 self.box(mix(x-13,tip,j/9),ground-31+j*3,3,5,(175,127,71))
             self.box(tip-5,ground-2,15,5,(214,164,82))
         # Fresh timber on the outward walk, salvaged timber on the way back.
-        if (cleanup<0 and pose=='walk' and ground>=floor_y-2) or collected:
+        if (cleanup<0 and not installing and pose=='walk' and ground>=floor_y-2) or collected:
             pile = min(3,len(collected)) if cleanup>=0 else 3
             carry_y = ground-30+crouch
             for j in range(pile):
