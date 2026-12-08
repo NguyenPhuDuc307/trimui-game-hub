@@ -7,7 +7,8 @@ ROOT = Path(__file__).resolve().parent
 DIST = ROOT / "dist"
 VERSION = "1.2.0"
 APP_FILES = (
-    "config.json", "launch.sh", "hub.py", "library.py", "display.py",
+    "config.json", "launch.sh", "hub.py", "library.py", "display.py", "stock.py",
+    "stock.example.json",
     "icon.png", "cpu-performance.png", "stars.png", "status-icons.png",
     "scrim.png", "Roboto.ttf", "LICENSE", "licenses/Roboto-Apache-2.0.txt",
     "README.md",

@@ -8,6 +8,7 @@ from pathlib import Path
 from math import floor, sqrt, sin, cos, pi
 import time
 from library import NAMES
+from stock import draw_stock
 
 P,I,B,S = c.c_void_p,c.c_int,c.c_uint8,c.c_char_p
 class Rect(c.Structure):
@@ -170,6 +171,13 @@ def step_height(start,end,progress):
     eased = fraction*fraction*(3-2*fraction)
     return round(start+(1 if end>=start else -1)*12*(whole+eased))
 
+# Only the motion into the slot is accelerated. Hammer impacts retain their spacing.
+PLACEMENT_END = .65
+PLACEMENT_RATE = 2
+
+def placement_saving(draw_phase):
+    return (PLACEMENT_END-draw_phase)*(1-1/PLACEMENT_RATE)
+
 @lru_cache(maxsize=4)
 def engineer_timeline(before, after, scene):
     jobs = engineer_jobs(before,after,scene)
@@ -188,9 +196,11 @@ def engineer_timeline(before, after, scene):
     units = sum(end-start for start,end in spans)
     speed = min(3.6,(56-overhead)/units) if units else 3.6
     ends, drops, elapsed = [], [], 0
-    for start,end in spans:
-        drops.append(elapsed+(.70-start)*speed)
-        elapsed += (end-start)*speed
+    for i,(start,end) in enumerate(spans):
+        draw_phase = .50 if i==0 or stations[i-1]!=stations[i] else .42
+        saving = placement_saving(draw_phase) if jobs[i] not in old else 0
+        drops.append(elapsed+(.70-start-saving)*speed)
+        elapsed += (end-start-saving)*speed
         ends.append(elapsed)
     return ends, drops, spans, speed, overhead+elapsed
 
@@ -670,6 +680,12 @@ class Display:
         previous_x = digit_station(prev,scene) if prev else home
         arrive = prev is None or previous_x != site
         depart = following is None or digit_station(following,scene) != site
+        draw_phase = .50 if arrive else .42
+        installing = board not in old
+        if installing:
+            # Convert the shortened timeline back to the authored animation poses.
+            phase += min(placement_saving(draw_phase),
+                         max(0,phase-draw_phase)*(PLACEMENT_RATE-1))
         perch_y = work_rung(board,scene)
         x = mix(previous_x,site,phase/.24) if arrive else site
         climb_start = .34 if arrive else spans[index][0]
@@ -680,7 +696,6 @@ class Display:
         if from_y!=perch_y and phase<climb_end:
             ground = step_height(from_y,perch_y,(phase-climb_start)/(climb_end-climb_start))
         lift = ramp((phase-.24)/.10) if arrive else 1
-        installing = board not in old
         release = .84 if installing else .76
         if depart:
             if phase>=release:
@@ -759,7 +774,6 @@ class Display:
         if not sprite:
             self.farm_worker(x,ground,pose,frame,facing_right,lean)
         # Each fresh plank has a fixed position in the bundle until Robin draws it.
-        draw_phase = .50 if arrive else .42
         stock = fresh_stock(old_digits,digits,scene)
         for slot in reversed(range(len(stock))):
             job = stock[slot]
@@ -782,7 +796,7 @@ class Display:
         if moving:
             source_index = jobs.index(reused)
             dest_index = jobs.index(destination)
-            seat_time = ends[dest_index-1]+(.65-spans[dest_index][0])*speed
+            seat_time = ends[dest_index]-(spans[dest_index][1]-PLACEMENT_END)*speed
             t = ramp((work_time-drops[source_index])/(seat_time-drops[source_index]))
             smooth = t*t*(3-2*t)
             sx,sy,w,h = reused
@@ -876,7 +890,7 @@ class Display:
                 self.box(grip_x-2,grip_y-width//2,4,width,(111,74,50))
         if pairs:
             first_fit = min(jobs.index(b) for b in pairs.values())
-            fitted_at = ends[first_fit-1]+(.65-spans[first_fit][0])*speed
+            fitted_at = ends[first_fit]-(spans[first_fit][1]-PLACEMENT_END)*speed
             age = work_time-fitted_at
             if 0<=age<1.15:
                 self.carpenter_chat(x,ground,scene,age,8,'Vừa khít!')
@@ -889,7 +903,7 @@ class Display:
         self.text(46,711,f'Trái/phải  Đổi lượt     SELECT  {toggle}     A  Xem lại     B  Quay lại',21,DIM)
         present(self.r)
 
-    def draw_clock(self, now, style, old_digits='', elapsed=0):
+    def draw_clock(self, now, style, old_digits='', elapsed=0, feed=None):
         minute = time.strftime('%H:%M', now)
         self.box(0, 0, 1024, 768, (0,0,0))
         if style in WORKSHOPS:
@@ -915,6 +929,8 @@ class Display:
             self.text(564, 304, minute, 115, (230,234,221))
             self.box(573, 462, 34, 2, (122,197,174))
             self.text(572, 486, f'{now.tm_mday} tháng {now.tm_mon}, {now.tm_year}', 27, (163,181,181))
+        elif style == 'stock':
+            draw_stock(self, now, feed)
         else:
             self.text((1024-self.width(minute,140))//2, 290, minute, 140, (158,168,181))
         self.status(clock=False)

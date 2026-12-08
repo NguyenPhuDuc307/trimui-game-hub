@@ -8,6 +8,7 @@ import subprocess
 import time
 from pathlib import Path
 from display import Display, GRID_COLUMNS, TABS, WORKSHOPS, sdl, engineer_duration
+from stock import Feed
 from library import APP, read_json, Library, installed_apps, open_stock_settings
 
 EVENT=struct.Struct('@llHHi')
@@ -91,7 +92,7 @@ def grid_move(index, count, direction):
 OPTIONS = (
     ('slideshow', 'Tự chuyển slide', ((True,'Bật'),(False,'Tắt'))),
     ('interval', 'Thời gian mỗi slide', ((5,'5 giây'),(8,'8 giây'),(12,'12 giây'))),
-    ('clock', 'Mặt đồng hồ AOD', (('calendar','Lịch tháng'),('digital','Tối giản')) +
+    ('clock', 'Mặt đồng hồ AOD', (('calendar','Lịch tháng'),('digital','Tối giản'),('stock','Chứng khoán')) +
      tuple((key, scene.label) for key, scene in WORKSHOPS.items()
            if key=='engineer' or (APP/scene.asset).is_file())),
 )
@@ -230,6 +231,13 @@ def show_aod(screen, controls, fd, style):
             pass
         with ExitStack() as restore:
             dim_aod_lights(restore)
+            feed = None
+            if style=='stock':
+                # Luồng nền tải số liệu; dừng khi rời AOD.
+                feed = Feed()
+                feed.start()
+                restore.callback(feed.stop)
+            feed_version = None
             last_minute = None
             previous_time = None
             animation_start = None
@@ -244,12 +252,15 @@ def show_aod(screen, controls, fd, style):
                     previous_time = now
                     last_minute = minute
                 animating = animation_start is not None
-                if screen.update_status() or changed or animating:
+                fresh = feed is not None and feed.version != feed_version
+                if fresh:
+                    feed_version = feed.version
+                if screen.update_status() or changed or animating or fresh:
                     elapsed = tick-animation_start if animating else 0
                     if animating and elapsed >= engineer_duration(old_digits, time.strftime('%H:%M', now), WORKSHOPS[style]):
                         animation_start = None
                         animating = False
-                    screen.draw_clock(now, style, old_digits if animating else '', elapsed)
+                    screen.draw_clock(now, style, old_digits if animating else '', elapsed, feed)
                 action = controls.next(fd, 1/15 if animating else 0.25)
                 if action in ('aod','back','exit'):
                     return action

@@ -51,6 +51,16 @@ Gói phát hành dùng đồ họa mặc định. Các cảnh mùa hạ, thu và
 
 Khi AOD hoạt động, Game Hub giữ máy thức, hạ độ sáng màn hình xuống mức thấp nhất và tắt LED trang trí. Khi thoát AOD, ứng dụng khôi phục độ sáng và trạng thái LED trước đó.
 
+### Mặt AOD Chứng khoán
+
+Mặt **Chứng khoán** hiển thị bảng tóm tắt từ máy chủ VNLab Stock: VN-Index và VN30, tài sản và lãi/lỗ hôm nay, các mã đang giữ, danh sách theo dõi (chấm xanh là mã đang trong vùng mua, nhãn **AI** là mã AI khuyến nghị chưa có trong Theo dõi) và trạng thái AI tự giao dịch. Số liệu tự tải lại mỗi 30 giây trong phiên và mỗi 2 phút ngoài phiên.
+
+1. Trong Stock, mở **Cài đặt → MCP cho AI bên ngoài** và tạo một token (bắt đầu bằng `vst_`).
+2. Chép `stock.example.json` thành `Apps/GameHub/stock.json` trên thẻ SD, điền địa chỉ máy chủ Stock vào `url` và token vào `token`. Token cho phép đọc dữ liệu tài khoản Stock của bạn, không chia sẻ tệp này.
+3. Bật Wi-Fi trên máy. Trong **Ứng dụng → Cài đặt Game Hub**, chọn **Mặt đồng hồ AOD → Chứng khoán**, rồi nhấn **Y** để mở AOD.
+
+Nếu màn hình báo không xác thực được chứng chỉ máy chủ, thêm trường `cafile` trỏ tới tệp chứng chỉ gốc (PEM) trên thẻ, ví dụ `"cafile": "/mnt/SDCARD/Apps/GameHub/cacert.pem"`.
+
 ## Khắc phục sự cố
 
 | Hiện tượng | Cách kiểm tra |
