@@ -959,18 +959,49 @@ class Display:
                 self.text(62,y,button,23,ACCENT)
                 self.text(274,y,description,23,INK,700)
         else:
+            # Nhiều dòng thì xếp sít lại để không chạm dòng hướng dẫn ở đáy.
+            pitch = min(101,516//len(rows))
+            height = pitch-min(17,pitch//6)
             for index,(label,value) in enumerate(rows):
-                y = 179+index*101
+                y = 179+index*pitch
                 active = index==selected
-                self.box(60,y,904,84,(34,53,72) if active else PANEL)
+                self.box(60,y,904,height,(34,53,72) if active else PANEL)
                 if active:
-                    self.box(60,y,4,84,ACCENT)
-                self.text(85,y+25,label,27,INK)
-                self.text(929-self.width(value,25),y+26,value,25,ACCENT if active else DIM)
+                    self.box(60,y,4,height,ACCENT)
+                self.text(85,y+(height-34)//2,label,27,INK)
+                # Giá trị dài (đường dẫn kênh) bị cắt để không đè lên nhãn.
+                room = 820-self.width(label,27)
+                shown = min(self.width(value,25),room)
+                self.text(929-shown,y+(height-32)//2,value,25,ACCENT if active else DIM,room)
         footer = 'B   Quay lại'
         if not guide and rows[selected][0]=='Xem thử đổi phút':
             footer = 'Trái/phải   Chọn lượt      A   Xem thử      B   Quay lại'
+        if not guide and rows[selected][0]=='Kênh chứng khoán':
+            footer = 'A   Nhập đường dẫn      B   Quay lại'
         self.text(62,701,footer,22,DIM)
+        present(self.r)
+
+    def draw_keyboard(self, title, value, keys, selected, columns, note=''):
+        self.box(0,0,1024,768,BG)
+        self.text(60,40,title,34,INK)
+        self.box(60,104,904,150,PANEL)
+        # Đường dẫn dài tự xuống dòng; con trỏ là gạch dưới ở cuối.
+        lines = [value[i:i+62] for i in range(0,len(value),62)] or ['']
+        for row,line in enumerate(lines[-4:]):
+            self.text(78,116+row*33,line,23,INK)
+        last = lines[-1]
+        self.box(78+self.width(last,23)+2,116+(min(len(lines),4)-1)*33+27,14,2,ACCENT)
+        for index,key in enumerate(keys):
+            row,col = divmod(index,columns)
+            x,y = 60+col*91,280+row*76
+            active = index==selected
+            self.box(x,y,85,68,(34,53,72) if active else PANEL)
+            if active:
+                self.box(x,y+64,85,4,ACCENT)
+            self.text(x+(85-self.width(key,32))//2,y+13,key,32,INK)
+        if note:
+            self.text(62,668,note,21,ACCENT)
+        self.text(62,711,'A  Nhập     X  Xoá     L1/R1  Chữ hoa     SELECT  Lưu     B  Huỷ',21,DIM)
         present(self.r)
 
     def update_status(self):

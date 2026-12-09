@@ -8,7 +8,7 @@ import subprocess
 import time
 from pathlib import Path
 from display import Display, GRID_COLUMNS, TABS, WORKSHOPS, sdl, engineer_duration
-from stock import Feed
+from stock import Feed, channel_label, channel_url, save_url, saved_url
 from library import APP, read_json, Library, installed_apps, open_stock_settings
 
 EVENT=struct.Struct('@llHHi')
@@ -95,6 +95,8 @@ OPTIONS = (
     ('clock', 'Mặt đồng hồ AOD', (('calendar','Lịch tháng'),('digital','Tối giản'),('stock','Chứng khoán')) +
      tuple((key, scene.label) for key, scene in WORKSHOPS.items()
            if key=='engineer' or (APP/scene.asset).is_file())),
+    # Mức đèn nền màn hình khi mở AOD (thang 1–255 của máy); 0 là giữ độ sáng đang dùng.
+    ('aod_light', 'Độ sáng AOD', ((1,'Thấp nhất'),(12,'Thấp'),(40,'Vừa'),(100,'Cao'),(0,'Theo máy'))),
 )
 
 def load_preferences():
@@ -143,6 +145,44 @@ def preview_clock(screen, controls, fd, style, index):
         elif not paused and frame/fps>=duration+1:
             return 'back',index
 
+KEY_COLUMNS = 10
+KEY_LAYERS = tuple(tuple(''.join(rows)) for rows in (
+    ('1234567890','qwertyuiop','asdfghjkl-','zxcvbnm._/',':?=&@%+~#,'),
+    ('1234567890','QWERTYUIOP','ASDFGHJKL-','ZXCVBNM._/',':?=&@%+~#,'),
+))
+
+def edit_text(screen, controls, fd, title, value):
+    """Bàn phím trên màn hình cho một dòng chữ. Trả chuỗi mới, None khi huỷ, hoặc 'exit'."""
+    layer = index = 0
+    note = ''
+    while True:
+        keys = KEY_LAYERS[layer]
+        screen.draw_keyboard(title, value, keys, index, KEY_COLUMNS, note)
+        action = controls.next(fd, 0.5)
+        if action is None:
+            continue
+        note = ''
+        if action=='exit':
+            return 'exit'
+        if action=='back':
+            return None
+        if action=='menu':
+            if channel_url(value):
+                return value.strip()
+            note = 'Đường dẫn phải bắt đầu bằng https:// và có tên máy chủ.'
+        elif action in ('prev','next'):
+            layer = 1-layer
+        elif action=='favorite':
+            value = value[:-1]
+        elif action=='play':
+            if len(value) < 400:
+                value += keys[index]
+        elif action in ('left','right'):
+            row, col = divmod(index, KEY_COLUMNS)
+            index = row*KEY_COLUMNS+(col+(1 if action=='right' else -1))%KEY_COLUMNS
+        elif action in ('up','down'):
+            index = (index+(KEY_COLUMNS if action=='down' else -KEY_COLUMNS))%len(keys)
+
 def edit_preferences(screen, controls, fd, prefs, lib):
     selected = 0
     guide = False
@@ -151,6 +191,7 @@ def edit_preferences(screen, controls, fd, prefs, lib):
         rows = [(label,dict(choices)[prefs[key]]) for key,label,choices in OPTIONS]
         rows.append(('Xem thử đổi phút',' sang '.join(CLOCK_PREVIEWS[preview_index])))
         rows.append(('Hướng dẫn','Mở'))
+        rows.append(('Kênh chứng khoán',channel_label()))
         screen.draw_preferences(rows,selected,guide)
         action = controls.next(fd, 0.25)
         last_minute = time.strftime('%H:%M')
@@ -166,7 +207,7 @@ def edit_preferences(screen, controls, fd, prefs, lib):
         if action in ('exit','back'):
             return action
         if action=='aod':
-            if show_aod(screen,controls,fd,prefs['clock'])=='exit':
+            if show_aod(screen,controls,fd,prefs['clock'],prefs['aod_light'])=='exit':
                 return 'exit'
         elif guide:
             continue
@@ -181,6 +222,13 @@ def edit_preferences(screen, controls, fd, prefs, lib):
                     return result
         elif selected==len(OPTIONS)+1:
             guide = action=='play'
+        elif selected==len(OPTIONS)+2:
+            if action=='play':
+                url = edit_text(screen,controls,fd,'Đường dẫn kênh chứng khoán',saved_url() or 'https://')
+                if url=='exit':
+                    return 'exit'
+                if url is not None:
+                    save_url(url)
         elif action in ('left','right','play'):
             key,_,choices = OPTIONS[selected]
             values = [v for v,_ in choices]
@@ -200,13 +248,13 @@ def restore_light(write, *args):
         print(f'Không thể khôi phục đèn AOD: {exc}', flush=True)
 
 
-def dim_aod_lights(restore):
+def dim_aod_lights(restore, level=1):
     # Capture each setting before changing it. Missing controls are optional.
     with suppress(OSError):
         panel = restore.enter_context(open('/dev/disp', 'r+b', buffering=0))
         previous = ioctl(panel.fileno(), 0x103, array('L', [0, 0, 0, 0]))
-        if 1 < previous <= 255:
-            set_panel_level(panel.fileno(), 1)
+        if level and 0 < previous <= 255 and previous != level:
+            set_panel_level(panel.fileno(), level)
             restore.callback(restore_light, set_panel_level, panel.fileno(), previous)
 
     for name in ('max_scale', 'max_scale_f1f2', 'max_scale_lr', 'max_scale_rear'):
@@ -218,7 +266,7 @@ def dim_aod_lights(restore):
                 restore.callback(restore_light, path.write_text, f'{previous}\n')
 
 
-def show_aod(screen, controls, fd, style):
+def show_aod(screen, controls, fd, style, level=1):
     # Use the same sleep inhibitor as the stock reader and media apps.
     awake = Path('/tmp/stay_awake')
     owned = False
@@ -230,7 +278,7 @@ def show_aod(screen, controls, fd, style):
         except FileExistsError:
             pass
         with ExitStack() as restore:
-            dim_aod_lights(restore)
+            dim_aod_lights(restore, level)
             feed = None
             if style=='stock':
                 # Luồng nền tải số liệu; dừng khi rời AOD.
@@ -341,7 +389,7 @@ def main():
                     automatic = False
                     slide_start = 0
                     if act=='aod':
-                        if show_aod(screen, controls, fd, prefs['clock'])=='exit':
+                        if show_aod(screen, controls, fd, prefs['clock'], prefs['aod_light'])=='exit':
                             return
                         auto_at = time.monotonic()+8
                         dirty = True

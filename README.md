@@ -49,17 +49,17 @@ Chọn **Xem thử đổi phút**, dùng trái/phải để chọn một trong b
 
 Gói phát hành dùng đồ họa mặc định. Các cảnh mùa hạ, thu và đông xuất hiện khi có ảnh cảnh tương ứng trong thư mục ứng dụng. Nếu cập nhật máy đã có bộ cảnh riêng, giữ lại các tệp `farm-*-local.png` khi hợp nhất thư mục.
 
-Khi AOD hoạt động, Game Hub giữ máy thức, hạ độ sáng màn hình xuống mức thấp nhất và tắt LED trang trí. Khi thoát AOD, ứng dụng khôi phục độ sáng và trạng thái LED trước đó.
+Khi AOD hoạt động, Game Hub giữ máy thức, đặt độ sáng màn hình theo mục **Độ sáng AOD** trong cài đặt (Thấp nhất, Thấp, Vừa, Cao hoặc Theo máy; mặc định Thấp nhất) và tắt LED trang trí. Khi thoát AOD, ứng dụng khôi phục độ sáng và trạng thái LED trước đó.
 
 ### Mặt AOD Chứng khoán
 
-Mặt **Chứng khoán** hiển thị bảng tóm tắt từ máy chủ VNLab Stock: VN-Index và VN30, tài sản và lãi/lỗ hôm nay, các mã đang giữ, danh sách theo dõi (chấm xanh là mã đang trong vùng mua, nhãn **AI** là mã AI khuyến nghị chưa có trong Theo dõi) và trạng thái AI tự giao dịch. Số liệu tự tải lại mỗi 30 giây trong phiên và mỗi 2 phút ngoài phiên.
+Mặt **Chứng khoán** là một màn hình do máy chủ VNLab Stock dựng: Game Hub chỉ tải đường dẫn kênh rồi vẽ đúng những gì máy chủ gửi về (mặc định gồm VN-Index và VN30, tài sản và lãi/lỗ hôm nay, các mã đang giữ, danh sách theo dõi và trạng thái AI tự giao dịch). Vì bố cục và nội dung nằm ở máy chủ, khi cần đổi giao diện chỉ sửa ở máy chủ, không phải chép lại Game Hub. Máy chủ cũng quyết định chu kỳ tải lại (mặc định 30 giây trong phiên, 2 phút ngoài phiên).
 
 1. Trong Stock, mở **Cài đặt → MCP cho AI bên ngoài** và tạo một token (bắt đầu bằng `vst_`).
-2. Chép `stock.example.json` thành `Apps/GameHub/stock.json` trên thẻ SD, điền địa chỉ máy chủ Stock vào `url` và token vào `token`. Token cho phép đọc dữ liệu tài khoản Stock của bạn, không chia sẻ tệp này.
-3. Bật Wi-Fi trên máy. Trong **Ứng dụng → Cài đặt Game Hub**, chọn **Mặt đồng hồ AOD → Chứng khoán**, rồi nhấn **Y** để mở AOD.
+2. Trên TrimUI, mở **Ứng dụng → Cài đặt Game Hub → Kênh chứng khoán**, nhấn **A** và nhập đường dẫn kênh dạng `https://<máy chủ Stock>/api/aod/screen?key=vst_...`. Dùng **A** để nhập ký tự, **X** để xoá, **L1/R1** để đổi chữ hoa, **SELECT** để lưu. Nếu chỉ nhập địa chỉ máy chủ, Game Hub tự dùng `/api/aod/screen`.
+3. Bật Wi-Fi, chọn **Mặt đồng hồ AOD → Chứng khoán**, rồi nhấn **Y** để mở AOD.
 
-Nếu màn hình báo không xác thực được chứng chỉ máy chủ, thêm trường `cafile` trỏ tới tệp chứng chỉ gốc (PEM) trên thẻ, ví dụ `"cafile": "/mnt/SDCARD/Apps/GameHub/cacert.pem"`.
+Đường dẫn được lưu trong `Apps/GameHub/stock.json`; bạn cũng có thể chép `stock.example.json` thành `stock.json` trên máy tính và sửa trường `url` để khỏi gõ bằng tay cầm. Đường dẫn chứa khoá đọc dữ liệu tài khoản Stock của bạn, không chia sẻ tệp này. Có thể tách khoá ra trường `token` (gửi qua header thay vì nằm trong đường dẫn). Nếu màn hình báo không xác thực được chứng chỉ máy chủ, thêm trường `cafile` trỏ tới tệp chứng chỉ gốc (PEM) trên thẻ, ví dụ `"cafile": "/mnt/SDCARD/Apps/GameHub/cacert.pem"`.
 
 ## Khắc phục sự cố
 
