@@ -8,7 +8,7 @@ import subprocess
 import time
 from pathlib import Path
 from display import Display, GRID_COLUMNS, TABS, WORKSHOPS, sdl, engineer_duration
-from stock import Feed, channel_label, channel_url, save_url, saved_url, stock_slides
+from stock import Feed, channel_label, channel_url, save_url, saved_url, slide_title, stock_slides
 from library import APP, read_json, Library, installed_apps, open_stock_settings
 
 EVENT=struct.Struct('@llHHi')
@@ -98,6 +98,13 @@ OPTIONS = (
     # Mặt Chứng khoán: tự chuyển giữa slide Thị trường và Tài sản.
     ('aod_slides', 'Slide AOD chứng khoán', ((True,'Bật'),(False,'Tắt'))),
     ('aod_slide_interval', 'Thời gian mỗi slide AOD', ((15,'15 giây'),(30,'30 giây'),(60,'1 phút'),(10,'10 giây'))),
+    # Từng slide của mặt Chứng khoán; slide Thị trường luôn có. Slide thêm do máy chủ Stock dựng, máy chỉ xin slide đang bật.
+    ('aod_s_portfolio', 'Slide Tài sản', ((True,'Bật'),(False,'Tắt'))),
+    ('aod_s_leaders', 'Slide Dẫn dắt VN-Index', ((True,'Bật'),(False,'Tắt'))),
+    ('aod_s_news', 'Slide Tin nóng', ((True,'Bật'),(False,'Tắt'))),
+    ('aod_s_events', 'Slide Lịch sự kiện', ((True,'Bật'),(False,'Tắt'))),
+    ('aod_s_flows', 'Slide Khối ngoại & tự doanh', ((True,'Bật'),(False,'Tắt'))),
+    ('aod_s_clock', 'Slide Đồng hồ lớn', ((False,'Tắt'),(True,'Bật'))),
     ('aod_font', 'Phông chữ AOD', (('auto','Theo mặt đồng hồ'),('Spectral-Medium.ttf','Spectral Medium'),
                                   ('WorkSans-Regular.ttf','Work Sans'),('Roboto.ttf','Roboto'))),
     # Mức đèn nền màn hình khi mở AOD (thang 1–255 của máy); 0 là giữ độ sáng đang dùng.
@@ -195,7 +202,7 @@ SHORTCUTS = (
         ('SELECT', 'Mở lưới của tab. Ở Hệ máy, chọn hệ để xem game.'),
         ('A', 'Chơi game, mở ứng dụng hoặc xác nhận.'),
         ('X', 'Thêm hoặc bỏ sao khi đang xem game ở dải ảnh bìa. Trong AOD chứng khoán, bật/tắt tự chuyển slide.'),
-        ('Trái / phải', 'Trong AOD chứng khoán, chuyển slide Thị trường / Tài sản.'),
+        ('Trái / phải', 'Trong AOD chứng khoán, chuyển slide. Bật/tắt từng slide ở Cài đặt, mục Slide AOD chứng khoán.'),
         ('Y', 'Bật hoặc tắt đồng hồ AOD.'),
         ('B', 'Đóng menu. Ở màn chính, về Gần đây.'),
         ('Giữ START', 'Giữ 1,5 giây để thoát Game Hub.'),
@@ -203,7 +210,9 @@ SHORTCUTS = (
 
 PREF_GROUPS = (
     ('Giao diện', ('slideshow','interval')),
-    ('Màn hình AOD', ('clock','aod_slides','aod_slide_interval','aod_font','aod_light','preview','channel')),
+    ('Màn hình AOD', ('clock','aod_font','aod_light','preview','channel')),
+    ('Slide AOD chứng khoán', ('aod_slides','aod_slide_interval','aod_s_portfolio','aod_s_leaders','aod_s_news',
+                               'aod_s_events','aod_s_flows','aod_s_clock')),
     ('Hướng dẫn', ()),
 )
 
@@ -334,7 +343,7 @@ def show_aod(screen, controls, fd, style, level=1, lib=None, prefs=None):
             feed = None
             if style=='stock':
                 # Luồng nền tải số liệu; dừng khi rời AOD.
-                feed = Feed()
+                feed = Feed(prefs)
                 feed.start()
                 restore.callback(feed.stop)
             redraw = True
@@ -391,7 +400,9 @@ def show_aod(screen, controls, fd, style, level=1, lib=None, prefs=None):
                 if action in ('left','right') and len(slides) > 1:
                     step = 1 if action == 'right' else -1
                     screen.aod_slide = slides[(slides.index(screen.aod_slide)+step)%len(slides)]
-                    slide_at = time.monotonic()
+                    slide_at = note_until = time.monotonic()
+                    screen.aod_note = slide_title(feed,screen.aod_slide) if feed else ''
+                    note_until += 2
                     redraw = True
                 if action == 'favorite' and style == 'stock' and prefs is not None:
                     prefs['aod_slides'] = not prefs.get('aod_slides')

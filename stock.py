@@ -82,10 +82,28 @@ def channel_label():
     return parts.netloc+parts.path
 
 
+# Slide thêm do máy chủ Stock dựng: khoá cài đặt Game Hub → mã slide gửi qua ?slides=.
+SERVER_SLIDES = (('aod_s_leaders','leaders'),('aod_s_news','news'),('aod_s_events','events'),
+                 ('aod_s_flows','flows'),('aod_s_clock','clock'))
+SLIDE_TITLES = {'market':'Thị trường','portfolio':'Tài sản'}
+
+
+def with_slides(url, ids):
+    """Thêm ?slides=a,b vào đường dẫn kênh (thay giá trị cũ nếu có)."""
+    parts = urllib.parse.urlsplit(url)
+    query = [(k,v) for k,v in urllib.parse.parse_qsl(parts.query,keep_blank_values=True) if k!='slides']
+    if ids:
+        query.append(('slides',','.join(ids)))
+    return urllib.parse.urlunsplit(parts._replace(query=urllib.parse.urlencode(query,safe=',')))
+
+
 class Feed:
     """Tải bản vẽ định kỳ; máy chủ cho biết số giây chờ (refresh), đang lỗi thì thử lại sau 20 giây."""
 
-    def __init__(self):
+    def __init__(self, prefs=None):
+        prefs = prefs or {}
+        self.portfolio = prefs.get('aod_s_portfolio',True)
+        self.extra = tuple(slide for key,slide in SERVER_SLIDES if prefs.get(key,key!='aod_s_clock'))
         self.config = load_config()
         self.data = None
         self.error = ''
@@ -113,7 +131,10 @@ class Feed:
         headers = {'User-Agent': 'GameHub-AOD'}
         if self.config['token']:
             headers['Authorization'] = 'Bearer '+self.config['token']
-        request = urllib.request.Request(self.config['url'], headers=headers)
+        url = self.config['url']
+        if urllib.parse.urlsplit(url).path == SCREEN_PATH:
+            url = with_slides(url,self.extra)
+        request = urllib.request.Request(url, headers=headers)
         cafile = self.config['cafile'] or next((path for path in CA_BUNDLES if Path(path).is_file()), None)
         context = ssl.create_default_context(cafile=cafile)
         with urllib.request.urlopen(request,timeout=10,context=context) as response:
@@ -670,11 +691,40 @@ def draw_dashboard(screen, now, data, portrait=False, now_ms=None):
         draw_watch(screen,data.get('watch') or [],margin,y,inner,ai_y-20,portrait)
 
 
-def portrait_ops(data):
-    """Bản vẽ khung dọc 768 × 1024 máy chủ dựng sẵn cho slide Tài sản (máy chủ cũ không có thì None)."""
-    portrait = data.get('portrait') if isinstance(data,dict) else None
-    ops = portrait.get('ops') if isinstance(portrait,dict) else None
-    return ops if isinstance(ops,list) and ops else None
+def server_slide(data, slide):
+    """Slide máy chủ dựng: 'portfolio' nằm ở ops/portrait của bản vẽ, slide thêm nằm trong data['slides']."""
+    if not isinstance(data,dict):
+        return None
+    if slide == 'portfolio':
+        return data
+    for item in data.get('slides') or []:
+        if isinstance(item,dict) and item.get('id') == slide and isinstance(item.get('ops'),list) and item['ops']:
+            return item
+    return None
+
+
+def slide_ops(data, slide, portrait):
+    """Lệnh vẽ của slide theo hướng màn hình: khung dọc 768 × 1024 nếu máy chủ có, không thì None."""
+    item = server_slide(data,slide)
+    if not item:
+        return None
+    if portrait:
+        tall = item.get('portrait')
+        ops = tall.get('ops') if isinstance(tall,dict) else None
+    else:
+        ops = item.get('ops')
+    return [op for op in ops[:MAX_OPS] if isinstance(op,dict)] if isinstance(ops,list) and ops else None
+
+
+def portrait_ops(data, slide='portfolio'):
+    """Slide có khung dọc do máy chủ dựng (máy chủ cũ chỉ có khung ngang)."""
+    return slide_ops(data,slide,True)
+
+
+def slide_title(feed, slide):
+    item = server_slide(feed.data,slide) if feed and slide != 'portfolio' else None
+    title = item.get('title') if item else None
+    return title if isinstance(title,str) and title else SLIDE_TITLES.get(slide,'')
 
 
 def dashboard_mode(feed):
@@ -685,16 +735,18 @@ def dashboard_mode(feed):
 
 
 def stock_slides(feed):
-    """Các slide vẽ được với số liệu hiện có: Thị trường (chỉ số, lệnh chờ) và Tài sản (NAV, mã đang giữ — bố cục
-    máy chủ dựng). Có lệnh đang trong vùng mua thì chỉ giữ một màn theo dõi lệnh đó."""
+    """Các slide vẽ được với số liệu hiện có: Thị trường (máy tự vẽ), Tài sản và các slide thêm đang bật (máy chủ dựng).
+    Có lệnh đang trong vùng mua thì chỉ giữ một màn theo dõi lệnh đó."""
     if not feed or not feed.config or not feed.data or not dashboard_mode(feed):
         return ('market',)
     data = feed.data
     if not feed.error and focus_orders(data,countdown_clock(data)):
         return ('market',)
-    if not any(isinstance(op,dict) for op in data['ops'][:MAX_OPS]):
-        return ('market',)
-    return ('market','portfolio')
+    slides = ['market']
+    if feed.portfolio and any(isinstance(op,dict) for op in data['ops'][:MAX_OPS]):
+        slides.append('portfolio')
+    slides += [s for s in feed.extra if server_slide(data,s)]
+    return tuple(slides)
 
 
 def draw_slide_dots(screen, portrait):
@@ -739,11 +791,12 @@ def draw_stock(screen, now, feed, portrait=False):
         return
     ops = [op for op in feed.data['ops'][:MAX_OPS] if isinstance(op,dict)]
     if dashboard_mode(feed):
-        if getattr(screen,'aod_slide','market') == 'portfolio':
-            # Slide Tài sản: máy chủ dựng sẵn cả khung ngang 1024 × 768 và khung dọc 768 × 1024.
-            tall = portrait_ops(feed.data) if portrait else None
+        slide = getattr(screen,'aod_slide','market')
+        drawn = slide != 'market' and (slide_ops(feed.data,slide,portrait) or slide_ops(feed.data,slide,False))
+        if drawn:
+            # Slide do máy chủ dựng sẵn cả khung ngang 1024 × 768 và khung dọc 768 × 1024.
             screen.box(0,0,1024,1024,CANVAS)
-            for op in ([op for op in tall[:MAX_OPS] if isinstance(op,dict)] if tall else ops):
+            for op in drawn:
                 draw_op(screen,op,now)
         else:
             draw_dashboard(screen,now,feed.data,portrait,None if feed.error else countdown_clock(feed.data))

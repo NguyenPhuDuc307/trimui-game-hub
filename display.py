@@ -931,11 +931,11 @@ class Display:
 
     def draw_clock(self, now, style, old_digits='', elapsed=0, feed=None):
         # Stock reflows into a native portrait canvas. Other faces retain their proportions.
-        # Slide Tài sản dựng dọc khi máy chủ gửi kèm khung dọc; máy chủ cũ chỉ có khung ngang.
+        # Slide do máy chủ dựng xoay dọc khi có khung dọc; máy chủ cũ chỉ có khung ngang.
         portrait = bool(self.aod_angle and style=='stock' and feed and feed.config and
                         (feed.config['url'].split('?',1)[0].endswith('/api/aod/screen') or
                          feed.data and 'indices' in feed.data) and
-                        (self.aod_slide != 'portfolio' or portrait_ops(feed.data)))
+                        (self.aod_slide == 'market' or portrait_ops(feed.data,self.aod_slide)))
         size = (768,1024) if portrait else (1024,768)
         target = None
         if self.aod_angle:
