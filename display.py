@@ -39,6 +39,7 @@ draw_line=bind(sdl,'SDL_RenderDrawLine',I,P,I,I,I,I)
 fill_rects=bind(sdl,'SDL_RenderFillRects',I,P,c.POINTER(Rect),I)
 present=bind(sdl,'SDL_RenderPresent',None,P)
 copy=bind(sdl,'SDL_RenderCopy',I,P,P,c.POINTER(Rect),c.POINTER(Rect))
+copy_rotated=bind(sdl,'SDL_RenderCopyEx',I,P,P,c.POINTER(Rect),c.POINTER(Rect),c.c_double,P,I)
 texture=bind(sdl,'SDL_CreateTextureFromSurface',P,P,P)
 query=bind(sdl,'SDL_QueryTexture',I,P,P,P,c.POINTER(I),c.POINTER(I))
 free_surface=bind(sdl,'SDL_FreeSurface',None,P)
@@ -221,6 +222,13 @@ texture_filter = bind(sdl,'SDL_SetTextureScaleMode',I,P,I)
 BATTERY = Path('/sys/class/power_supply/axp2202-battery/capacity')
 
 class Display:
+    aod_font = 'auto'
+
+    def clock_font(self,style):
+        if self.aod_font != 'auto':
+            return self.aod_font
+        return 'Spectral-Medium.ttf' if style=='stock' else 'Roboto.ttf'
+
     def __init__(self):
         if init(0x20)!=0:raise RuntimeError(error())
         self.w=window(b'Game Hub',0,0,1024,768,1)
@@ -228,7 +236,10 @@ class Display:
         if not self.r:raise RuntimeError(error())
         if ttf.TTF_Init()!=0:raise RuntimeError(error())
         linear(b'SDL_RENDER_SCALE_QUALITY', b'linear')
+        self.aod_angle=0
+        self.aod_targets={}
         self.fonts={}
+        self.face='Roboto.ttf'
         self.labels={}
         self.last_status=0
         self.state_values = ()
@@ -249,6 +260,7 @@ class Display:
         self.scrim, _, _ = self.make_texture(load(bytes(Path(__file__).with_name('scrim.png'))))
 
     def close(self):
+        for tex in self.aod_targets.values():destroy(tex)
         if self.emote_atlas:destroy(self.emote_atlas)
         if self.worker_atlas:destroy(self.worker_atlas)
         if self.workshop:destroy(self.workshop)
@@ -270,16 +282,21 @@ class Display:
         ttf.TTF_Quit()
         quit_sdl()
 
+    def line(self,x1,y1,x2,y2,col):
+        set_color(self.r,*col,255)
+        draw_line(self.r,x1,y1,x2,y2)
+
     def box(self,x,y,w,h,col):
         set_color(self.r,*col,255)
         fill(self.r,c.byref(Rect(x,y,w,h)))
 
     def font(self,size):
-        if size not in self.fonts:
-            f=open_font(str(Path(__file__).with_name('Roboto.ttf')).encode(),size)
+        key = (self.face,size)
+        if key not in self.fonts:
+            f=open_font(str(Path(__file__).with_name(self.face)).encode(),size)
             if not f:raise RuntimeError(error())
-            self.fonts[size]=f
-        return self.fonts[size]
+            self.fonts[key]=f
+        return self.fonts[key]
 
     def width(self,msg,size):
         w=I()
@@ -301,7 +318,7 @@ class Display:
         if limit and self.width(msg,size)>limit:
             while msg and self.width(msg+'…',size)>limit:msg=msg[:-1]
             msg+='…'
-        key = (msg, size, col)
+        key = (self.face, msg, size, col)
         if key not in self.labels:
             if len(self.labels) >= 96:
                 old, _, _ = self.labels.pop(next(iter(self.labels)))
@@ -897,13 +914,48 @@ class Display:
 
     def draw_clock_preview(self,before,after,elapsed,scene,paused=False):
         self.box(0,0,1024,768,(0,0,0))
-        self.draw_engineer(after,before,elapsed,scene)
+        old_face = self.face
+        self.face = self.clock_font('engineer')
+        try:
+            self.draw_engineer(after,before,elapsed,scene)
+        finally:
+            self.face = old_face
         self.text(46,24,f'{scene.label}   {before} sang {after}',24,INK)
         toggle = 'Tiếp tục' if paused else 'Tạm dừng'
         self.text(46,711,f'Trái/phải  Đổi lượt     SELECT  {toggle}     A  Xem lại     B  Quay lại',21,DIM)
         present(self.r)
 
     def draw_clock(self, now, style, old_digits='', elapsed=0, feed=None):
+        # Stock reflows into a native portrait canvas. Other faces retain their proportions.
+        portrait = bool(self.aod_angle and style=='stock' and feed and feed.config and
+                        (feed.config['url'].split('?',1)[0].endswith('/api/aod/screen') or
+                         feed.data and 'indices' in feed.data))
+        size = (768,1024) if portrait else (1024,768)
+        target = None
+        if self.aod_angle:
+            if size not in self.aod_targets:
+                tex = create_texture(self.r,0x16762004,2,*size)
+                if tex:
+                    texture_filter(tex,1)
+                    self.aod_targets[size] = tex
+            target = self.aod_targets.get(size)
+            if not target or set_target(self.r,target) != 0:
+                return
+        old_face = self.face
+        self.face = self.clock_font(style)
+        try:
+            self.draw_clock_face(now,style,old_digits,elapsed,feed,bool(target and portrait))
+        finally:
+            self.face = old_face
+            if target:
+                set_target(self.r,None)
+        if target:
+            self.box(0,0,1024,768,(0,0,0))
+            dest = Rect(128,-128,768,1024) if portrait else Rect(128,96,768,576)
+            copy_rotated(self.r,target,None,c.byref(dest),self.aod_angle,None,0)
+        present(self.r)
+
+    def draw_clock_face(self, now, style, old_digits, elapsed, feed, portrait):
         minute = time.strftime('%H:%M', now)
         self.box(0, 0, 1024, 768, (0,0,0))
         if style in WORKSHOPS:
@@ -930,54 +982,31 @@ class Display:
             self.box(573, 462, 34, 2, (122,197,174))
             self.text(572, 486, f'{now.tm_mday} tháng {now.tm_mon}, {now.tm_year}', 27, (163,181,181))
         elif style == 'stock':
-            draw_stock(self, now, feed)
+            draw_stock(self, now, feed, portrait)
         else:
             self.text((1024-self.width(minute,140))//2, 290, minute, 140, (158,168,181))
-        self.status(clock=False)
-        present(self.r)
+        self.status(clock=False,offset=-256 if portrait else 0)
 
-    def draw_preferences(self, rows, selected, guide=False):
+    def draw_preferences(self,title,rows,selected,start,footer):
         self.box(0,0,1024,768,BG)
-        self.text(60,47,'Hướng dẫn Game Hub' if guide else 'Cài đặt Game Hub',40,INK)
+        self.text(60,47,title,40,INK)
         self.status()
-        if guide:
-            shortcuts = (
-                ('D-pad / Joystick', 'Di chuyển trong danh sách hoặc lưới.'),
-                ('L1 / R1', 'Đổi hệ trong tab Hệ máy.'),
-                ('Lên', 'Chọn tab bằng trái/phải. Nhấn xuống hoặc A để mở.'),
-                ('SELECT', 'Mở lưới của tab. Ở Hệ máy, chọn hệ để xem game.'),
-                ('A', 'Chơi game, mở ứng dụng hoặc xác nhận.'),
-                ('X', 'Thêm hoặc bỏ sao khi đang xem game ở dải ảnh bìa.'),
-                ('Y', 'Bật hoặc tắt đồng hồ AOD.'),
-                ('B', 'Đóng menu. Ở màn chính, về Gần đây.'),
-                ('Giữ START', 'Giữ 1,5 giây để thoát Game Hub.'),
-            )
-            self.text(62,126,'Trong cài đặt, dùng lên/xuống để chọn mục, trái/phải để chỉnh.',24,INK)
-            self.text(62,162,'Game Hub tự lưu ngay khi bạn thay đổi.',22,DIM)
-            for i,(button,description) in enumerate(shortcuts):
-                y = 219+i*52
-                self.text(62,y,button,23,ACCENT)
-                self.text(274,y,description,23,INK,700)
-        else:
-            # Nhiều dòng thì xếp sít lại để không chạm dòng hướng dẫn ở đáy.
-            pitch = min(101,516//len(rows))
-            height = pitch-min(17,pitch//6)
-            for index,(label,value) in enumerate(rows):
-                y = 179+index*pitch
-                active = index==selected
-                self.box(60,y,904,height,(34,53,72) if active else PANEL)
-                if active:
-                    self.box(60,y,4,height,ACCENT)
-                self.text(85,y+(height-34)//2,label,27,INK)
-                # Giá trị dài (đường dẫn kênh) bị cắt để không đè lên nhãn.
-                room = 820-self.width(label,27)
-                shown = min(self.width(value,25),room)
-                self.text(929-shown,y+(height-32)//2,value,25,ACCENT if active else DIM,room)
-        footer = 'B   Quay lại'
-        if not guide and rows[selected][0]=='Xem thử đổi phút':
-            footer = 'Trái/phải   Chọn lượt      A   Xem thử      B   Quay lại'
-        if not guide and rows[selected][0]=='Kênh chứng khoán':
-            footer = 'A   Nhập đường dẫn      B   Quay lại'
+        for slot,(label,value) in enumerate(rows[start:start+4]):
+            y = 150+slot*126
+            active = start+slot==selected
+            self.box(60,y,886,104,(34,53,72) if active else PANEL)
+            if active:
+                self.box(60,y,4,104,ACCENT)
+            self.text(84,y+32,label,28,INK)
+            room = 800-self.width(label,28)
+            size = 20 if title=='Hướng dẫn' else 25
+            shown = min(self.width(value,size),room)
+            self.text(922-shown,y+34,value,size,ACCENT if active else DIM,room)
+        if len(rows)>4:
+            track = 482
+            thumb = track*4//len(rows)
+            self.box(962,150,4,track,PANEL)
+            self.box(962,150+(track-thumb)*start//(len(rows)-4),4,thumb,ACCENT)
         self.text(62,701,footer,22,DIM)
         present(self.r)
 
@@ -1029,15 +1058,15 @@ class Display:
         self.state_values = values
         return changed
 
-    def status(self, clock=True):
+    def status(self, clock=True, offset=0):
         if self.performance_active and self.performance_icon:
-            copy(self.r,self.performance_icon,None,c.byref(Rect(720,36,44,28)))
+            copy(self.r,self.performance_icon,None,c.byref(Rect(720+offset,36,44,28)))
         if self.status_icons:
             copy(self.r,self.status_icons,c.byref(Rect(40*self.wifi_icon,0,40,32)),
-                 c.byref(Rect(775,34,40,32)))
+                 c.byref(Rect(775+offset,34,40,32)))
             if self.charging:
-                copy(self.r,self.status_icons,c.byref(Rect(120,0,40,32)),c.byref(Rect(870,36,30,26)))
-        self.text(866-self.width(self.battery_text,21),38,self.battery_text,21,INK)
+                copy(self.r,self.status_icons,c.byref(Rect(120,0,40,32)),c.byref(Rect(870+offset,36,30,26)))
+        self.text(866+offset-self.width(self.battery_text,21),38,self.battery_text,21,INK)
         if clock:
             self.text(907, 35, time.strftime('%H:%M'), 25, INK)
 

@@ -95,6 +95,8 @@ OPTIONS = (
     ('clock', 'Mặt đồng hồ AOD', (('calendar','Lịch tháng'),('digital','Tối giản'),('stock','Chứng khoán')) +
      tuple((key, scene.label) for key, scene in WORKSHOPS.items()
            if key=='engineer' or (APP/scene.asset).is_file())),
+    ('aod_font', 'Phông chữ AOD', (('auto','Theo mặt đồng hồ'),('Spectral-Medium.ttf','Spectral Medium'),
+                                  ('WorkSans-Regular.ttf','Work Sans'),('Roboto.ttf','Roboto'))),
     # Mức đèn nền màn hình khi mở AOD (thang 1–255 của máy); 0 là giữ độ sáng đang dùng.
     ('aod_light', 'Độ sáng AOD', ((1,'Thấp nhất'),(12,'Thấp'),(40,'Vừa'),(100,'Cao'),(0,'Theo máy'))),
 )
@@ -183,46 +185,90 @@ def edit_text(screen, controls, fd, title, value):
         elif action in ('up','down'):
             index = (index+(KEY_COLUMNS if action=='down' else -KEY_COLUMNS))%len(keys)
 
+SHORTCUTS = (
+        ('D-pad / Joystick', 'Di chuyển trong danh sách hoặc lưới.'),
+        ('L1 / R1', 'Đổi hệ trong tab Hệ máy. Trong AOD, L1 xoay trái, R1 xoay phải.'),
+        ('Lên', 'Chọn tab bằng trái/phải. Nhấn xuống hoặc A để mở.'),
+        ('SELECT', 'Mở lưới của tab. Ở Hệ máy, chọn hệ để xem game.'),
+        ('A', 'Chơi game, mở ứng dụng hoặc xác nhận.'),
+        ('X', 'Thêm hoặc bỏ sao khi đang xem game ở dải ảnh bìa.'),
+        ('Y', 'Bật hoặc tắt đồng hồ AOD.'),
+        ('B', 'Đóng menu. Ở màn chính, về Gần đây.'),
+        ('Giữ START', 'Giữ 1,5 giây để thoát Game Hub.'),
+    )
+
+PREF_GROUPS = (
+    ('Giao diện', ('slideshow','interval')),
+    ('Màn hình AOD', ('clock','aod_font','aod_light','preview','channel')),
+    ('Hướng dẫn', ()),
+)
+
 def edit_preferences(screen, controls, fd, prefs, lib):
-    selected = 0
-    guide = False
-    preview_index = 0
+    settings = {key:(label,choices) for key,label,choices in OPTIONS}
+    group = None
+    selected = start = preview_index = 0
     while True:
-        rows = [(label,dict(choices)[prefs[key]]) for key,label,choices in OPTIONS]
-        rows.append(('Xem thử đổi phút',' sang '.join(CLOCK_PREVIEWS[preview_index])))
-        rows.append(('Hướng dẫn','Mở'))
-        rows.append(('Kênh chứng khoán',channel_label()))
-        screen.draw_preferences(rows,selected,guide)
-        action = controls.next(fd, 0.25)
+        if group is None:
+            title = 'Cài đặt Game Hub'
+            rows = [(name,'›') for name,_ in PREF_GROUPS]
+            key = None
+            footer = 'A   Mở mục      B   Quay lại'
+        else:
+            title,keys = PREF_GROUPS[group]
+            key = keys[selected] if keys else None
+            if keys:
+                rows = []
+                for item in keys:
+                    if item=='preview':
+                        rows.append(('Xem thử đổi phút',' sang '.join(CLOCK_PREVIEWS[preview_index])))
+                    elif item=='channel':
+                        rows.append(('Kênh chứng khoán',channel_label()))
+                    else:
+                        label,choices = settings[item]
+                        rows.append((label,dict(choices)[prefs[item]]))
+            else:
+                rows = SHORTCUTS
+            footer = '↑ ↓   Cuộn      B   Quay lại' if not keys else '← →   Chỉnh      Y   Xem AOD      B   Quay lại'
+            if key=='channel':
+                footer = 'A   Nhập đường dẫn      B   Quay lại'
+            elif key=='preview':
+                footer = '← →   Chọn lượt      A   Xem thử      B   Quay lại'
+        start = max(0,min(start,selected))
+        start = max(start,selected-3)
+        screen.draw_preferences(title,rows,selected,start,footer)
+        action = controls.next(fd,0.25)
         last_minute = time.strftime('%H:%M')
         while action is None:
             minute = time.strftime('%H:%M')
-            if screen.update_status() or minute != last_minute:
-                screen.draw_preferences(rows,selected,guide)
+            if screen.update_status() or minute!=last_minute:
+                screen.draw_preferences(title,rows,selected,start,footer)
                 last_minute = minute
-            action = controls.next(fd, 0.25)
-        if action=='back' and guide:
-            guide = False
-            continue
-        if action in ('exit','back'):
+            action = controls.next(fd,0.25)
+        if action=='exit':
             return action
-        if action=='aod':
-            if show_aod(screen,controls,fd,prefs['clock'],prefs['aod_light'])=='exit':
-                return 'exit'
-        elif guide:
+        if action=='back':
+            if group is None:
+                return action
+            selected,group,start = group,None,0
             continue
-        elif action in ('up','down'):
+        if action in ('up','down'):
             selected = (selected+(1 if action=='down' else -1))%len(rows)
-        elif selected==len(OPTIONS):
+        elif action=='aod':
+            if show_aod(screen,controls,fd,prefs['clock'],prefs['aod_light'],lib)=='exit':
+                return 'exit'
+        elif group is None:
+            if action=='play':
+                group,selected,start = selected,0,0
+        elif key is None:
+            continue
+        elif key=='preview':
             if action in ('left','right'):
                 preview_index = (preview_index+(1 if action=='right' else -1))%len(CLOCK_PREVIEWS)
             elif action=='play':
                 result,preview_index = preview_clock(screen,controls,fd,prefs['clock'],preview_index)
                 if result=='exit':
                     return result
-        elif selected==len(OPTIONS)+1:
-            guide = action=='play'
-        elif selected==len(OPTIONS)+2:
+        elif key=='channel':
             if action=='play':
                 url = edit_text(screen,controls,fd,'Đường dẫn kênh chứng khoán',saved_url() or 'https://')
                 if url=='exit':
@@ -230,11 +276,13 @@ def edit_preferences(screen, controls, fd, prefs, lib):
                 if url is not None:
                     save_url(url)
         elif action in ('left','right','play'):
-            key,_,choices = OPTIONS[selected]
+            _,choices = settings[key]
             values = [v for v,_ in choices]
             value = values[(values.index(prefs[key])+(-1 if action=='left' else 1))%len(values)]
             lib.save('preferences',dict(prefs,**{key:value}))
             prefs[key] = value
+            if key == 'aod_font':
+                screen.aod_font = value
 
 def set_panel_level(fd, value):
     # Allwinner disp2 expects four native unsigned longs for display 0.
@@ -266,7 +314,7 @@ def dim_aod_lights(restore, level=1):
                 restore.callback(restore_light, path.write_text, f'{previous}\n')
 
 
-def show_aod(screen, controls, fd, style, level=1):
+def show_aod(screen, controls, fd, style, level=1, lib=None):
     # Use the same sleep inhibitor as the stock reader and media apps.
     awake = Path('/tmp/stay_awake')
     owned = False
@@ -285,6 +333,7 @@ def show_aod(screen, controls, fd, style, level=1):
                 feed = Feed()
                 feed.start()
                 restore.callback(feed.stop)
+            redraw = True
             feed_version = None
             last_minute = None
             previous_time = None
@@ -303,13 +352,21 @@ def show_aod(screen, controls, fd, style, level=1):
                 fresh = feed is not None and feed.version != feed_version
                 if fresh:
                     feed_version = feed.version
-                if screen.update_status() or changed or animating or fresh:
+                if screen.update_status() or changed or animating or fresh or redraw:
+                    redraw = False
                     elapsed = tick-animation_start if animating else 0
                     if animating and elapsed >= engineer_duration(old_digits, time.strftime('%H:%M', now), WORKSHOPS[style]):
                         animation_start = None
                         animating = False
                     screen.draw_clock(now, style, old_digits if animating else '', elapsed, feed)
                 action = controls.next(fd, 1/15 if animating else 0.25)
+                if action in ('prev','next'):
+                    angle = -90 if action == 'prev' else 90
+                    screen.aod_angle = 0 if screen.aod_angle == angle else angle
+                    if lib:
+                        with suppress(OSError):
+                            lib.save('aod-angle',screen.aod_angle)
+                    redraw = True
                 if action in ('aod','back','exit'):
                     return action
     finally:
@@ -329,6 +386,9 @@ def main():
     tabs_focused = False
     while True:
         screen=Display()
+        screen.aod_font = prefs['aod_font']
+        angle = read_json(APP/'aod-angle.json',0)
+        screen.aod_angle = angle if angle in (-90,90) else 0
         fd=controller()
         controls=Controls()
         play=None
