@@ -223,6 +223,10 @@ BATTERY = Path('/sys/class/power_supply/axp2202-battery/capacity')
 
 class Display:
     aod_font = 'auto'
+    # Slide AOD chứng khoán đang hiện, danh sách slide và dòng nhắc ngắn (do hub.show_aod đặt).
+    aod_slide = 'market'
+    aod_slides = ()
+    aod_note = ''
 
     def clock_font(self,style):
         if self.aod_font != 'auto':
@@ -929,7 +933,8 @@ class Display:
         # Stock reflows into a native portrait canvas. Other faces retain their proportions.
         portrait = bool(self.aod_angle and style=='stock' and feed and feed.config and
                         (feed.config['url'].split('?',1)[0].endswith('/api/aod/screen') or
-                         feed.data and 'indices' in feed.data))
+                         feed.data and 'indices' in feed.data) and
+                        self.aod_slide != 'portfolio')  # slide Tài sản dùng bố cục ngang của máy chủ
         size = (768,1024) if portrait else (1024,768)
         target = None
         if self.aod_angle:

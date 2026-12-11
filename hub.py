@@ -8,7 +8,7 @@ import subprocess
 import time
 from pathlib import Path
 from display import Display, GRID_COLUMNS, TABS, WORKSHOPS, sdl, engineer_duration
-from stock import Feed, channel_label, channel_url, save_url, saved_url
+from stock import Feed, channel_label, channel_url, save_url, saved_url, stock_slides
 from library import APP, read_json, Library, installed_apps, open_stock_settings
 
 EVENT=struct.Struct('@llHHi')
@@ -95,6 +95,9 @@ OPTIONS = (
     ('clock', 'Mặt đồng hồ AOD', (('calendar','Lịch tháng'),('digital','Tối giản'),('stock','Chứng khoán')) +
      tuple((key, scene.label) for key, scene in WORKSHOPS.items()
            if key=='engineer' or (APP/scene.asset).is_file())),
+    # Mặt Chứng khoán: tự chuyển giữa slide Thị trường và Tài sản.
+    ('aod_slides', 'Slide AOD chứng khoán', ((True,'Bật'),(False,'Tắt'))),
+    ('aod_slide_interval', 'Thời gian mỗi slide AOD', ((15,'15 giây'),(30,'30 giây'),(60,'1 phút'),(10,'10 giây'))),
     ('aod_font', 'Phông chữ AOD', (('auto','Theo mặt đồng hồ'),('Spectral-Medium.ttf','Spectral Medium'),
                                   ('WorkSans-Regular.ttf','Work Sans'),('Roboto.ttf','Roboto'))),
     # Mức đèn nền màn hình khi mở AOD (thang 1–255 của máy); 0 là giữ độ sáng đang dùng.
@@ -191,7 +194,8 @@ SHORTCUTS = (
         ('Lên', 'Chọn tab bằng trái/phải. Nhấn xuống hoặc A để mở.'),
         ('SELECT', 'Mở lưới của tab. Ở Hệ máy, chọn hệ để xem game.'),
         ('A', 'Chơi game, mở ứng dụng hoặc xác nhận.'),
-        ('X', 'Thêm hoặc bỏ sao khi đang xem game ở dải ảnh bìa.'),
+        ('X', 'Thêm hoặc bỏ sao khi đang xem game ở dải ảnh bìa. Trong AOD chứng khoán, bật/tắt tự chuyển slide.'),
+        ('Trái / phải', 'Trong AOD chứng khoán, chuyển slide Thị trường / Tài sản.'),
         ('Y', 'Bật hoặc tắt đồng hồ AOD.'),
         ('B', 'Đóng menu. Ở màn chính, về Gần đây.'),
         ('Giữ START', 'Giữ 1,5 giây để thoát Game Hub.'),
@@ -199,7 +203,7 @@ SHORTCUTS = (
 
 PREF_GROUPS = (
     ('Giao diện', ('slideshow','interval')),
-    ('Màn hình AOD', ('clock','aod_font','aod_light','preview','channel')),
+    ('Màn hình AOD', ('clock','aod_slides','aod_slide_interval','aod_font','aod_light','preview','channel')),
     ('Hướng dẫn', ()),
 )
 
@@ -254,7 +258,7 @@ def edit_preferences(screen, controls, fd, prefs, lib):
         if action in ('up','down'):
             selected = (selected+(1 if action=='down' else -1))%len(rows)
         elif action=='aod':
-            if show_aod(screen,controls,fd,prefs['clock'],prefs['aod_light'],lib)=='exit':
+            if show_aod(screen,controls,fd,prefs['clock'],prefs['aod_light'],lib,prefs)=='exit':
                 return 'exit'
         elif group is None:
             if action=='play':
@@ -314,7 +318,7 @@ def dim_aod_lights(restore, level=1):
                 restore.callback(restore_light, path.write_text, f'{previous}\n')
 
 
-def show_aod(screen, controls, fd, style, level=1, lib=None):
+def show_aod(screen, controls, fd, style, level=1, lib=None, prefs=None):
     # Use the same sleep inhibitor as the stock reader and media apps.
     awake = Path('/tmp/stay_awake')
     owned = False
@@ -338,10 +342,27 @@ def show_aod(screen, controls, fd, style, level=1, lib=None):
             last_minute = None
             previous_time = None
             animation_start = None
+            screen.aod_slide, screen.aod_slides, screen.aod_note = 'market', (), ''
+            slide_at = time.monotonic()
+            note_until = 0
             while True:
                 now = time.localtime()
                 minute = now[:5]
                 tick = time.monotonic()
+                slides = stock_slides(feed) if feed else ('market',)
+                if slides != screen.aod_slides:
+                    screen.aod_slides = slides
+                    if screen.aod_slide not in slides:
+                        screen.aod_slide, slide_at = slides[0], tick
+                    redraw = True
+                if (prefs and prefs.get('aod_slides') and len(slides) > 1
+                        and tick-slide_at >= prefs.get('aod_slide_interval',15)):
+                    screen.aod_slide = slides[(slides.index(screen.aod_slide)+1)%len(slides)]
+                    slide_at = tick
+                    redraw = True
+                if screen.aod_note and tick >= note_until:
+                    screen.aod_note = ''
+                    redraw = True
                 changed = minute != last_minute
                 if changed:
                     animation_start = tick if style in WORKSHOPS and last_minute else None
@@ -366,6 +387,20 @@ def show_aod(screen, controls, fd, style, level=1, lib=None):
                     if lib:
                         with suppress(OSError):
                             lib.save('aod-angle',screen.aod_angle)
+                    redraw = True
+                if action in ('left','right') and len(slides) > 1:
+                    step = 1 if action == 'right' else -1
+                    screen.aod_slide = slides[(slides.index(screen.aod_slide)+step)%len(slides)]
+                    slide_at = time.monotonic()
+                    redraw = True
+                if action == 'favorite' and style == 'stock' and prefs is not None:
+                    prefs['aod_slides'] = not prefs.get('aod_slides')
+                    if lib:
+                        with suppress(OSError):
+                            lib.save('preferences',dict(prefs))
+                    screen.aod_note = 'Tự chuyển slide: '+('Bật' if prefs['aod_slides'] else 'Tắt')
+                    note_until = slide_at = time.monotonic()
+                    note_until += 3
                     redraw = True
                 if action in ('aod','back','exit'):
                     return action
@@ -449,7 +484,7 @@ def main():
                     automatic = False
                     slide_start = 0
                     if act=='aod':
-                        if show_aod(screen, controls, fd, prefs['clock'], prefs['aod_light'])=='exit':
+                        if show_aod(screen, controls, fd, prefs['clock'], prefs['aod_light'], lib, prefs)=='exit':
                             return
                         auto_at = time.monotonic()+8
                         dirty = True

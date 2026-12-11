@@ -600,6 +600,43 @@ def draw_dashboard(screen, now, data, portrait=False, now_ms=None):
             screen.text(x+max_width-18-screen.width(timer,21),detail_y,timer,21,INK)
 
 
+def dashboard_mode(feed):
+    """Kênh của máy chủ Stock (có chỉ số hoặc ô NAV) — vẽ bằng bố cục riêng, không chỉ chép lệnh vẽ."""
+    ops = feed.data.get('ops') or []
+    return ('indices' in feed.data or urllib.parse.urlsplit(feed.config['url']).path == SCREEN_PATH
+            or any(isinstance(op,dict) and op.get('s') == 'Tài sản ròng (NAV)' for op in ops[:MAX_OPS]))
+
+
+def stock_slides(feed):
+    """Các slide vẽ được với số liệu hiện có: Thị trường (chỉ số, lệnh chờ) và Tài sản (NAV, mã đang giữ — bố cục
+    máy chủ dựng). Có lệnh đang trong vùng mua thì chỉ giữ một màn theo dõi lệnh đó."""
+    if not feed or not feed.config or not feed.data or not dashboard_mode(feed):
+        return ('market',)
+    data = feed.data
+    if not feed.error and focus_orders(data,countdown_clock(data)):
+        return ('market',)
+    if not any(isinstance(op,dict) for op in data['ops'][:MAX_OPS]):
+        return ('market',)
+    return ('market','portfolio')
+
+
+def draw_slide_dots(screen, portrait):
+    """Chấm báo slide ở đáy màn hình; kèm dòng nhắc ngắn khi vừa bật/tắt tự chuyển."""
+    slides = getattr(screen,'aod_slides',())
+    if len(slides) < 2:
+        return
+    width,height = (768,1024) if portrait else (1024,768)
+    current = getattr(screen,'aod_slide','market')
+    d,gap = 10,12
+    total = len(slides)*d+(len(slides)-1)*gap
+    x,y = (width-total)//2,height-16
+    for i,name in enumerate(slides):
+        screen.pill(x+i*(d+gap),y,d,d,INK if name==current else (70,70,70))
+    note = getattr(screen,'aod_note','')
+    if note:
+        screen.text(x+total+16,y-7,note,17,DIM)
+
+
 def draw_notice(screen, now, title, lines=(), title_colour=INK):
     masthead(screen)
     panel(screen,40,88,944,150,'nav')
@@ -624,9 +661,15 @@ def draw_stock(screen, now, feed, portrait=False):
         draw_notice(screen, now, feed.error or 'Đang tải số liệu…', title_colour=FLAT if feed.error else DIM)
         return
     ops = [op for op in feed.data['ops'][:MAX_OPS] if isinstance(op,dict)]
-    if ('indices' in feed.data or urllib.parse.urlsplit(feed.config['url']).path == SCREEN_PATH
-            or any(op.get('s') == 'Tài sản ròng (NAV)' for op in ops)):
-        draw_dashboard(screen,now,feed.data,portrait,None if feed.error else countdown_clock(feed.data))
+    if dashboard_mode(feed):
+        if getattr(screen,'aod_slide','market') == 'portfolio':
+            # Slide Tài sản: bố cục khung ngang 1024 × 768 do máy chủ dựng.
+            screen.box(0,0,1024,768,CANVAS)
+            for op in ops:
+                draw_op(screen,op,now)
+        else:
+            draw_dashboard(screen,now,feed.data,portrait,None if feed.error else countdown_clock(feed.data))
+        draw_slide_dots(screen,portrait)
     else:
         for op in ops:
             draw_op(screen,op,now)
