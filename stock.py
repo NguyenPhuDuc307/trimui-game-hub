@@ -230,7 +230,7 @@ def draw_op(screen, op, now):
         limit = whole(op.get('w'),0,1024) or None
         screen.text(aligned(screen,op,msg,size), y, msg, size, colour(op.get('c')), limit)
     elif kind=='box':
-        screen.box(whole(op.get('x'),0,1024), y, whole(op.get('w'),0,1024), whole(op.get('h'),0,768), colour(op.get('c')))
+        screen.box(whole(op.get('x'),0,1024), y, whole(op.get('w'),0,1024), whole(op.get('h'),0,1024), colour(op.get('c')))
     elif kind=='run':
         # Nhiều đoạn chữ nối liền trên một dòng, mỗi đoạn một màu.
         size = whole(op.get('z'),8,220,22)
@@ -243,7 +243,7 @@ def draw_op(screen, op, now):
                 x += screen.width(piece,size)
     elif kind=='rbox':
         # Ô bo góc: các hàng ở góc thụt vào theo cung tròn, phần giữa là một ô đặc.
-        x, w, h = whole(op.get('x'),0,1024), whole(op.get('w'),0,1024), whole(op.get('h'),0,768)
+        x, w, h = whole(op.get('x'),0,1024), whole(op.get('w'),0,1024), whole(op.get('h'),0,1024)
         radius = min(whole(op.get('r'),0,64,12), w//2, h//2)
         # Older Stock servers identify the NAV panel by its original card geometry.
         style = op.get('style')
@@ -515,7 +515,95 @@ def draw_focus_order(screen,now,orders,pending,markets,now_ms,portrait,trading_d
         screen.text(card_x,yy,'Điều kiện: mua chủ động ≥ bán chủ động',19,LABEL,room)
 
 
+def kprice(value):
+    """Giá theo nghìn đồng như bảng trên web: 23510 → 23,51."""
+    if not isinstance(value,(int,float)) or value<=0:
+        return '—'
+    return f'{value/1000:,.2f}'.rstrip('0').rstrip('.').translate(str.maketrans(',.','.,'))
+
+
+def draw_index_strip(screen,indices,x,y,width,portrait):
+    """Bốn chỉ số gọn, không biểu đồ: một hàng khi ngang, lưới 2 × 2 khi dọc. Trả về đáy dải."""
+    markets = (('VNINDEX','VN-Index'),('VN30','VN30'),('HNX','HNX-Index'),('HNX30','HNX30'))
+    columns = 2 if portrait else 4
+    cell_w,cell_h = width//columns,100
+    for i,(symbol,name) in enumerate(markets):
+        col,row = i%columns,i//columns
+        cx,cy = x+col*cell_w,y+row*cell_h
+        if col:
+            screen.box(cx,cy+10,1,cell_h-20,(50,78,102))
+        if row:
+            screen.box(cx+12,cy,cell_w-24,1,(50,78,102))
+        value,movement,tone = index_values(indices.get(symbol,{}))
+        inner = cx+(16 if col else 0)
+        screen.text(inner,cy+8,name,20,LABEL,cell_w-28)
+        screen.text(inner,cy+34,value,32,INK,cell_w-28)
+        screen.text(inner,cy+72,movement,18,tone,cell_w-28)
+    return y+cell_h*((len(markets)+columns-1)//columns)
+
+
+def draw_watch(screen,watch,x,y,width,bottom,portrait):
+    """Mã theo dõi (Theo dõi + mã AI khuyến nghị): giá, % hôm nay và vùng mua; mã đang trong vùng tô xanh."""
+    screen.text(x,y,'Mã theo dõi',23,LABEL)
+    if not watch:
+        screen.text(x+screen.width('Mã theo dõi',23)+22,y+2,'Chưa có mã nào',21,DIM)
+        return
+    columns = 1 if portrait else 2
+    gap = 32
+    col_w = (width-(columns-1)*gap)//columns
+    row_h = 46
+    # Chia đều cho các cột, mỗi cột không quá số dòng vừa khoảng trống.
+    per_col = min(max(0,(bottom-(y+40))//row_h),-(-len(watch)//columns))
+    if not per_col:
+        return
+    accent = (52,211,153)
+    for i,item in enumerate(watch[:per_col*columns]):
+        col,row = i//per_col,i%per_col
+        cx,cy = x+col*(col_w+gap),y+40+row*row_h
+        screen.box(cx,cy-6,col_w,1,(37,48,58))
+        symbol = str(item.get('symbol') or '—')
+        screen.text(cx,cy+2,symbol,24,accent if item.get('inZone') else INK)
+        if not item.get('watched'):
+            screen.text(cx+screen.width(symbol,24)+8,cy+9,'AI',15,DIM)
+        change = item.get('changePct')
+        tone = (105,214,160) if isinstance(change,(int,float)) and change>0 else (255,126,134) if isinstance(change,(int,float)) and change<0 else FLAT
+        price_x,pct_x = cx+(250 if portrait else 175),cx+(370 if portrait else 275)
+        price = kprice(item.get('price'))
+        screen.text(price_x-screen.width(price,23),cy+3,price,23,tone)
+        if isinstance(change,(int,float)):
+            move = f'{change:+.2f}%'.replace('.',',')
+            screen.text(pct_x-screen.width(move,19),cy+6,move,19,tone)
+        low,high = item.get('zoneLow'),item.get('zoneHigh')
+        if item.get('inZone'):
+            zone,zone_tone = 'Trong vùng mua',accent
+        elif isinstance(high,(int,float)):
+            zone = kprice(low) if low==high or not isinstance(low,(int,float)) else f'{kprice(low)}–{kprice(high)}'
+            zone,zone_tone = ('Vùng ' if portrait else '')+zone,LABEL
+        else:
+            zone,zone_tone = '',LABEL
+        if zone:
+            room = cx+col_w-pct_x-16
+            shown = zone if screen.width(zone,18)<=room else zone.replace('Vùng ','')
+            screen.text(cx+col_w-min(screen.width(shown,18),room),cy+7,shown,18,zone_tone,room)
+
+
+def draw_ai(screen,ai,x,y,width):
+    """Trạng thái AI tự giao dịch và kết luận lượt phân tích gần nhất, tối đa hai dòng."""
+    if not isinstance(ai,dict):
+        return
+    state = 'Đang phân tích…' if ai.get('running') else 'Bật' if ai.get('enabled') else 'Tắt'
+    title = 'AI tự giao dịch'
+    screen.text(x,y,title,21,LABEL)
+    screen.text(x+screen.width(title,21)+14,y,state,21,(52,211,153) if ai.get('enabled') or ai.get('running') else DIM)
+    last = ai.get('last') if isinstance(ai.get('last'),dict) else None
+    if last and last.get('text'):
+        line = f"{last.get('time') or ''} · {last['text']}".strip(' ·')
+        for i,part in enumerate(wrapped_lines(screen,line,19,width)[:2]):
+            screen.text(x,y+32+i*27,part,19,INK if i==0 else LABEL,width)
+
+
 def draw_dashboard(screen, now, data, portrait=False, now_ms=None):
+    """Slide Thị trường: giờ + phiên, dải chỉ số gọn (không biểu đồ), lệnh chờ, mã theo dõi và AI tự giao dịch."""
     width,height = (768,1024) if portrait else (1024,768)
     margin = 40 if portrait else 56
     stamp = now_ms if now_ms is not None else countdown_clock(data)
@@ -525,79 +613,68 @@ def draw_dashboard(screen, now, data, portrait=False, now_ms=None):
     if active:
         draw_focus_order(screen,now,active,data['pendingOrders'],data.get('focusMarkets') or {},now_ms,portrait,trading_day)
         return
+    screen.box(0,0,width,height,CANVAS)
+    inner = width-2*margin
+    draw_market_clock(screen,now,trading_day,'HOSE',margin,22,70)
+    indices = {q.get('symbol'):q for q in data.get('indices',[]) if isinstance(q,dict)}
+    y = draw_index_strip(screen,indices,margin,118,inner,portrait)+20
+
+    # Lệnh chờ: thẻ như cũ, dòng tiêu đề kèm lệnh gần vùng mua nhất.
     orders = data.get('pendingOrders')
     count = min(len(orders or []),10)
-    nearest = nearest_order_text(orders) if orders else None
-    per_row = min(max(1,count),3 if portrait else 4)
-    title = 'Lệnh chờ AI' if data.get('aiOrdersOnly') else 'Lệnh chờ'
-    start = margin
-    max_width = (width-2*margin-(per_row-1)*8)//per_row
-    visible_orders = list((orders or [])[:count])
-    if len(orders or [])>count:
-        visible_orders[-1] = {}
-    chip_height = 64
-    row_pitch = chip_height+(11 if portrait else 6)
-    rows = (count+per_row-1)//per_row
-    order_height = 40+chip_height+(rows-1)*row_pitch if rows else 32
-    title_y = 130 if portrait else (height-272-order_height-24+92)//2
-    chips_y = title_y+40
-    top = title_y+order_height+24
-    market_bottom = height-margin if portrait else top+272
-    screen.box(0,0,width,height,CANVAS)
-    draw_market_clock(screen,now,trading_day,'HOSE',margin,22 if portrait else title_y-100,70)
-    indices = {q.get('symbol'):q for q in data.get('indices',[]) if isinstance(q,dict)}
-    markets = (('VNINDEX','VN-Index'),('VN30','VN30'),('HNX','HNX-Index'),('HNX30','HNX30'))
-    charts = data.get('charts') or {'VNINDEX':data.get('vnChart') or {}}
-    columns = 2 if portrait else 4
-    cell_width = (width-2*margin)//columns
-    cell_height = (market_bottom-top)//(len(markets)//columns)
-    for i,(symbol,name) in enumerate(markets):
-        col,row = i%columns,i//columns
-        x,y = margin+col*cell_width,top+row*cell_height
-        if col:
-            screen.box(x,y+12,1,cell_height-24,(50,78,102))
-        if row:
-            screen.box(x+12,y,cell_width-24,1,(50,78,102))
-        x += 16
-        w = cell_width-32
-        value,movement,tone = index_values(indices.get(symbol,{}))
-        screen.text(x,y+10,name,22,LABEL,w)
-        screen.text(x,y+40,value,34,INK,w)
-        screen.text(x,y+83,movement,20,tone,w)
-        chart = charts.get(symbol) or {}
-        draw_session_chart(screen,chart,x,y+118,w,cell_height-154,tone)
-
     if not orders:
-        message = 'Chưa tải được lệnh chờ' if orders is None else 'Không có lệnh chờ'
-        screen.text(margin,title_y,message,24,LABEL)
-        return
-    screen.text(margin,title_y,title,23,LABEL)
-    if nearest:
-        x = margin+screen.width(title,23)+22
-        screen.text(x,title_y,nearest,21,LABEL,width-margin-x)
-    for i,order in enumerate(visible_orders):
-        x = start+(i%per_row)*(max_width+8)
-        y = chips_y+(i//per_row)*row_pitch
-        in_zone = order_gap(order)==0
-        overflow = i == 9 and len(orders)>10
-        bg,accent = order_chip_colors(order)
-        border = 2 if in_zone else 0
-        if border:
-            screen.pill(x,y,max_width,chip_height,accent)
-        screen.pill(x+border,y+border,max_width-2*border,chip_height-2*border,bg)
-        if overflow:
-            screen.text(x+12,y+14,f'+{len(orders)-9} lệnh',21,accent)
-            continue
-        symbol = str(order.get('symbol') or '—')
-        current = chip_price(order.get('lastPrice'))
-        timer = chip_timer(order,now_ms)
-        screen.text(x+18,y+(2 if in_zone else 6),f'{symbol}  {current}',26 if in_zone else 21,accent,max_width-36)
-        detail = order.get('session') or chip_price(order.get('price'))
-        detail_y = y+34
-        timer_width = screen.width(timer,21)+8 if timer else 0
-        screen.text(x+18,detail_y,detail,18,INK,max_width-36-timer_width)
-        if timer:
-            screen.text(x+max_width-18-screen.width(timer,21),detail_y,timer,21,INK)
+        screen.text(margin,y,'Chưa tải được lệnh chờ' if orders is None else 'Không có lệnh chờ',22,DIM)
+        y += 46
+    else:
+        title = 'Lệnh chờ AI' if data.get('aiOrdersOnly') else 'Lệnh chờ'
+        screen.text(margin,y,title,23,LABEL)
+        nearest = nearest_order_text(orders)
+        if nearest:
+            x = margin+screen.width(title,23)+22
+            screen.text(x,y,nearest,21,LABEL,width-margin-x)
+        per_row = min(max(1,count),3 if portrait else 4)
+        max_width = (inner-(per_row-1)*8)//per_row
+        visible_orders = list(orders[:count])
+        if len(orders)>count:
+            visible_orders[-1] = {}
+        chip_height,row_pitch = 64,72
+        for i,order in enumerate(visible_orders):
+            x = margin+(i%per_row)*(max_width+8)
+            cy = y+40+(i//per_row)*row_pitch
+            in_zone = order_gap(order)==0
+            bg,accent = order_chip_colors(order)
+            border = 2 if in_zone else 0
+            if border:
+                screen.pill(x,cy,max_width,chip_height,accent)
+            screen.pill(x+border,cy+border,max_width-2*border,chip_height-2*border,bg)
+            if i == 9 and len(orders)>10:
+                screen.text(x+12,cy+14,f'+{len(orders)-9} lệnh',21,accent)
+                continue
+            symbol = str(order.get('symbol') or '—')
+            timer = chip_timer(order,now_ms)
+            screen.text(x+18,cy+(2 if in_zone else 6),f'{symbol}  {chip_price(order.get("lastPrice"))}',26 if in_zone else 21,accent,max_width-36)
+            detail = order.get('session') or chip_price(order.get('price'))
+            timer_width = screen.width(timer,21)+8 if timer else 0
+            screen.text(x+18,cy+34,detail,18,INK,max_width-36-timer_width)
+            if timer:
+                screen.text(x+max_width-18-screen.width(timer,21),cy+34,timer,21,INK)
+        y += 40+((count+per_row-1)//per_row)*row_pitch+14
+
+    # AI ở đáy, mã theo dõi lấp phần giữa.
+    ai = data.get('ai')
+    ai_y = height-margin-86 if isinstance(ai,dict) else height-margin
+    if isinstance(ai,dict):
+        screen.box(margin,ai_y-14,inner,1,(50,78,102))
+        draw_ai(screen,ai,margin,ai_y,inner)
+    if 'watch' in data:
+        draw_watch(screen,data.get('watch') or [],margin,y,inner,ai_y-20,portrait)
+
+
+def portrait_ops(data):
+    """Bản vẽ khung dọc 768 × 1024 máy chủ dựng sẵn cho slide Tài sản (máy chủ cũ không có thì None)."""
+    portrait = data.get('portrait') if isinstance(data,dict) else None
+    ops = portrait.get('ops') if isinstance(portrait,dict) else None
+    return ops if isinstance(ops,list) and ops else None
 
 
 def dashboard_mode(feed):
@@ -663,9 +740,10 @@ def draw_stock(screen, now, feed, portrait=False):
     ops = [op for op in feed.data['ops'][:MAX_OPS] if isinstance(op,dict)]
     if dashboard_mode(feed):
         if getattr(screen,'aod_slide','market') == 'portfolio':
-            # Slide Tài sản: bố cục khung ngang 1024 × 768 do máy chủ dựng.
-            screen.box(0,0,1024,768,CANVAS)
-            for op in ops:
+            # Slide Tài sản: máy chủ dựng sẵn cả khung ngang 1024 × 768 và khung dọc 768 × 1024.
+            tall = portrait_ops(feed.data) if portrait else None
+            screen.box(0,0,1024,1024,CANVAS)
+            for op in ([op for op in tall[:MAX_OPS] if isinstance(op,dict)] if tall else ops):
                 draw_op(screen,op,now)
         else:
             draw_dashboard(screen,now,feed.data,portrait,None if feed.error else countdown_clock(feed.data))

@@ -8,7 +8,7 @@ from pathlib import Path
 from math import floor, sqrt, sin, cos, pi
 import time
 from library import NAMES
-from stock import draw_stock
+from stock import draw_stock, portrait_ops
 
 P,I,B,S = c.c_void_p,c.c_int,c.c_uint8,c.c_char_p
 class Rect(c.Structure):
@@ -931,10 +931,11 @@ class Display:
 
     def draw_clock(self, now, style, old_digits='', elapsed=0, feed=None):
         # Stock reflows into a native portrait canvas. Other faces retain their proportions.
+        # Slide Tài sản dựng dọc khi máy chủ gửi kèm khung dọc; máy chủ cũ chỉ có khung ngang.
         portrait = bool(self.aod_angle and style=='stock' and feed and feed.config and
                         (feed.config['url'].split('?',1)[0].endswith('/api/aod/screen') or
                          feed.data and 'indices' in feed.data) and
-                        self.aod_slide != 'portfolio')  # slide Tài sản dùng bố cục ngang của máy chủ
+                        (self.aod_slide != 'portfolio' or portrait_ops(feed.data)))
         size = (768,1024) if portrait else (1024,768)
         target = None
         if self.aod_angle:
